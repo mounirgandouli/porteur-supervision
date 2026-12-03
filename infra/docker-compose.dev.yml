@@ -1,0 +1,12 @@
+# Mode développement : republie l'infrastructure pour les services lancés hors Docker (mvn spring-boot:run).
+# docker compose -f infra/docker-compose.yml -f infra/docker-compose.dev.yml up -d mosquitto postgres kafka keycloak
+services:
+  mosquitto:
+    ports:
+      - "8883:8883"
+  postgres:
+    ports:
+      - "5432:5432"
+  kafka:
+    ports:
+      - "9092:9092"

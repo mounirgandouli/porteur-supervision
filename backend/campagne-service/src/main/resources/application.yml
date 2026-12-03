@@ -1,0 +1,90 @@
+server:
+  port: 8091
+
+spring:
+  application:
+    name: campagne-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/supervision
+    username: supervision
+    password: ${POSTGRES_PASSWORD:}
+  # Le schéma est géré par Flyway (src/main/resources/db/migration) ; Hibernate se contente de le valider.
+  flyway:
+    enabled: true
+    schemas: campagnes
+    default-schema: campagnes
+    create-schemas: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: campagnes
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: campagne-service
+    producer:
+      properties:
+        max.block.ms: 5000
+
+campagnes:
+  kafka:
+    enabled: true
+    topic-parc: parc
+    topic-mesures: mesures
+    topic-statuts: statuts
+    topic-alertes: alertes
+    topic-campagnes: campagnes
+  # Visuels téléversés : volume Docker « campagnesdata » monté sur ce dossier (jamais dans l'image ni la base)
+  dossier-visuels: ${CAMPAGNES_DOSSIER_VISUELS:./donnees/visuels}
+  # Dates des campagnes = jours réels de ce fuseau ; heures des créneaux = heure simulée (SIMULEE) ou locale (REELLE)
+  commandes:
+    url: ${CAMPAGNES_COMMANDES_URL:http://localhost:8085}
+  keycloak:
+    token-uri: ${CAMPAGNES_KEYCLOAK_TOKEN_URI:http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/token}
+    client-id: campagne-service
+    # Secret du client confidentiel « campagne-service » : variable d'environnement CAMPAGNES_CLIENT_SECRET (.env)
+    client-secret: ${CAMPAGNES_CLIENT_SECRET:}
+  diffusion:
+    periode-ms: 5000
+    peremption-mesure: PT60S
+    delai-nouvel-essai: PT60S
+    delai-maximal: PT300S
+  fuseau: Africa/Tunis
+  source-heure: SIMULEE
+  origines-autorisees:
+    - http://localhost:*
+    - http://127.0.0.1:*
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9091}
+  metrics:
+    tags:
+      application: campagne-service
+
+# Jetons Keycloak (BF1). Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI) ;
+# l'émetteur reste l'URL publique, celle que voit le navigateur.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+# Documentation OpenAPI (BNF5) : JSON seulement (GET /v3/api-docs, ADMIN), pas d'interface Swagger.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    path: /v3/api-docs

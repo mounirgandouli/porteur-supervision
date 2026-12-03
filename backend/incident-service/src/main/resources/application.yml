@@ -1,0 +1,110 @@
+server:
+  port: 8089
+
+spring:
+  application:
+    name: incident-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/supervision
+    username: supervision
+    password: ${POSTGRES_PASSWORD:}
+  # Le schéma est géré par Flyway (src/main/resources/db/migration) ; Hibernate se contente de le valider.
+  flyway:
+    enabled: true
+    schemas: incidents
+    default-schema: incidents
+    create-schemas: true
+  # E-mails : Mailpit en démonstration (mailpit:1025 dans Docker) ; pour un vrai serveur SMTP, renseigner MAIL_HOST,
+  # MAIL_PORT, MAIL_UTILISATEUR et MAIL_MOT_DE_PASSE dans .env (jamais dans le code ni les journaux).
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_UTILISATEUR:}
+    password: ${MAIL_MOT_DE_PASSE:}
+    default-encoding: UTF-8
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:false}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: incidents
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: incident-service
+      # Un service neuf ne rejoue pas l'historique des alertes (pas d'incidents fantômes) : le service Alertes
+      # rediffuse ses alertes actives à son démarrage, ce qui suffit à amorcer. Les offsets validés prennent le relais.
+      auto-offset-reset: latest
+    producer:
+      properties:
+        max.block.ms: 5000
+
+incidents:
+  kafka:
+    enabled: true
+    topic-alertes: alertes
+    topic-interventions: interventions
+    # chaque création ou changement d'incident (lu par le service Rapports)
+    topic-incidents: incidents
+    # extinctions d'écran pendant une campagne d'affichage (BF12, service Campagnes)
+    topic-campagnes: campagnes
+  # Clôture automatique d'un incident résolu dont la panne n'est pas revenue
+  delai-cloture: PT24H
+  periode-cloture-ms: 60000
+  # Escalade (rappel, niveau 1, niveau 2) et reprise des e-mails en échec
+  periode-escalade-ms: 30000
+  # Adresses des destinataires : service Utilisateurs (point /interne, réservé au compte de service ci-dessous)
+  utilisateurs-url: http://localhost:8084
+  keycloak:
+    token-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/token
+    client-id: incident-service
+    # Secret du client confidentiel « incident-service » : variable d'environnement INCIDENTS_CLIENT_SECRET (.env)
+    client-secret: ${INCIDENTS_CLIENT_SECRET:}
+  courriel:
+    actif: true
+    expediteur: ${INCIDENTS_EXPEDITEUR:supervision@tukhnanutha.tn}
+    tentatives-max: 3
+  # Adresse publique de l'interface, pour les liens des e-mails
+  url-interface: ${INCIDENTS_URL_INTERFACE:http://localhost:4200}
+  fuseau: Africa/Tunis
+  origines-autorisees:
+    - http://localhost:*
+    - http://127.0.0.1:*
+
+management:
+  # pas de sonde SMTP dans /actuator/health : une panne du serveur d'e-mails ne doit pas marquer le service hors service
+  health:
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9089}
+  metrics:
+    tags:
+      application: incident-service
+
+# Jetons Keycloak (BF1). Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI) ;
+# l'émetteur reste l'URL publique, celle que voit le navigateur.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+# Documentation OpenAPI (BNF5) : JSON seulement (GET /v3/api-docs, ADMIN), pas d'interface Swagger.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    path: /v3/api-docs

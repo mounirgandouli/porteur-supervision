@@ -1,0 +1,500 @@
+{
+  "realm": "tukhnanutha",
+  "displayName": "Tukhnanutha — Supervision des Porteurs",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": false,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "fr",
+    "en"
+  ],
+  "defaultLocale": "fr",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 3600,
+  "roles": {
+    "realm": [
+      {
+        "name": "ADMIN",
+        "description": "Tout : parc, règles d'alerte, utilisateurs"
+      },
+      {
+        "name": "OPERATEUR",
+        "description": "Supervision, alertes (acquitter, résoudre), pannes de démonstration ; parc en lecture"
+      },
+      {
+        "name": "RESPONSABLE_FILIALE",
+        "description": "Lecture seule ; ne voit que les alertes liées à sa filiale"
+      },
+      {
+        "name": "TECHNICIEN",
+        "description": "Lecture de la supervision"
+      },
+      {
+        "name": "DIRECTION",
+        "description": "Tableaux de bord et statistiques en lecture seule"
+      },
+      {
+        "name": "IDENTIFIANTS_MQTT",
+        "description": "Accès interne aux identifiants MQTT, compte de service uniquement"
+      },
+      {
+        "name": "SIMULATEUR",
+        "description": "Rôle technique du compte de service du simulateur (lecture du parc, jeu de données initial)"
+      },
+      {
+        "name": "DIFFUSION_CAMPAGNES",
+        "description": "Rôle technique du compte de service Campagnes : changer le contenu d'un écran et lire l'état d'un Porteur"
+      },
+      {
+        "name": "DESTINATAIRES_NOTIFICATION",
+        "description": "Accès interne aux adresses e-mail des destinataires d'escalade, compte de service Incidents uniquement"
+      }
+    ]
+  },
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"multivalued\": false, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"validations\": {\"length\": {\"min\": 3, \"max\": 255}, \"username-prohibited-characters\": {}, \"up-username-not-idn-homograph\": {}}}, {\"name\": \"email\", \"displayName\": \"${email}\", \"multivalued\": false, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"email\": {}, \"length\": {\"max\": 255}}}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"multivalued\": false, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"multivalued\": false, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"required\": {\"roles\": [\"user\"]}, \"validations\": {\"length\": {\"max\": 255}, \"person-name-prohibited-characters\": {}}}, {\"name\": \"filiale\", \"displayName\": \"Filiale\", \"multivalued\": false, \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\"]}, \"validations\": {\"options\": {\"options\": [\"TPUB\", \"AEROLINK\", \"ANEO\", \"SPH_AIR\", \"AXGEN\", \"TPOT\", \"TDC\"]}}, \"annotations\": {\"inputType\": \"select\"}}], \"groups\": [{\"name\": \"user-metadata\", \"displayHeader\": \"User metadata\", \"displayDescription\": \"Attributes, which refer to user metadata\"}]}"
+          ]
+        }
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "supervision-frontend",
+      "name": "Frontend Angular de supervision",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:4200/*"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience supervision-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "supervision-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "filiale",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "filiale",
+            "claim.name": "filiale",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true",
+            "multivalued": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "simulateur",
+      "name": "Simulateur (compte de service)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${SIMULATEUR_CLIENT_SECRET}",
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "audience supervision-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "supervision-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "gestion-utilisateurs",
+      "name": "Service Utilisateurs (compte de service, API d'administration)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${GESTION_UTILISATEURS_CLIENT_SECRET}",
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false
+    },
+    {
+      "clientId": "incident-service",
+      "name": "Service Incidents (compte de service, lecture des destinataires d'escalade)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${INCIDENTS_CLIENT_SECRET}",
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "audience supervision-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "supervision-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "campagne-service",
+      "name": "Service Campagnes (compte de service, changement de contenu des écrans)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${CAMPAGNES_CLIENT_SECRET}",
+      "clientAuthenticatorType": "client-secret",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "audience supervision-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "supervision-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "firstName": "Amira",
+      "lastName": "Administratrice",
+      "email": "admin@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "ADMIN",
+        "default-roles-tukhnanutha"
+      ],
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "query-groups",
+          "view-realm"
+        ]
+      }
+    },
+    {
+      "username": "operateur",
+      "enabled": true,
+      "firstName": "Omar",
+      "lastName": "Opérateur",
+      "email": "operateur@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "OPERATEUR",
+        "default-roles-tukhnanutha"
+      ]
+    },
+    {
+      "username": "resp.tpub",
+      "enabled": true,
+      "firstName": "Rania",
+      "lastName": "Responsable TPUB",
+      "email": "resp.tpub@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RESPONSABLE_FILIALE",
+        "default-roles-tukhnanutha"
+      ],
+      "attributes": {
+        "filiale": [
+          "TPUB"
+        ]
+      }
+    },
+    {
+      "username": "resp.aerolink",
+      "enabled": true,
+      "firstName": "Rami",
+      "lastName": "Responsable AEROLINK",
+      "email": "resp.aerolink@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RESPONSABLE_FILIALE",
+        "default-roles-tukhnanutha"
+      ],
+      "attributes": {
+        "filiale": [
+          "AEROLINK"
+        ]
+      }
+    },
+    {
+      "username": "resp.sphair",
+      "enabled": true,
+      "firstName": "Sami",
+      "lastName": "Responsable SPH_AIR",
+      "email": "resp.sphair@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RESPONSABLE_FILIALE",
+        "default-roles-tukhnanutha"
+      ],
+      "attributes": {
+        "filiale": [
+          "SPH_AIR"
+        ]
+      }
+    },
+    {
+      "username": "resp.axgen",
+      "enabled": true,
+      "firstName": "Aya",
+      "lastName": "Responsable AXGEN",
+      "email": "resp.axgen@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RESPONSABLE_FILIALE",
+        "default-roles-tukhnanutha"
+      ],
+      "attributes": {
+        "filiale": [
+          "AXGEN"
+        ]
+      }
+    },
+    {
+      "username": "resp.aneo",
+      "enabled": true,
+      "firstName": "Anis",
+      "lastName": "Responsable ANEO",
+      "email": "resp.aneo@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RESPONSABLE_FILIALE",
+        "default-roles-tukhnanutha"
+      ],
+      "attributes": {
+        "filiale": [
+          "ANEO"
+        ]
+      }
+    },
+    {
+      "username": "resp.tdc",
+      "enabled": true,
+      "firstName": "Tasnim",
+      "lastName": "Responsable TDC",
+      "email": "resp.tdc@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RESPONSABLE_FILIALE",
+        "default-roles-tukhnanutha"
+      ],
+      "attributes": {
+        "filiale": [
+          "TDC"
+        ]
+      }
+    },
+    {
+      "username": "resp.tpot",
+      "enabled": true,
+      "firstName": "Talel",
+      "lastName": "Responsable TPOT",
+      "email": "resp.tpot@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "RESPONSABLE_FILIALE",
+        "default-roles-tukhnanutha"
+      ],
+      "attributes": {
+        "filiale": [
+          "TPOT"
+        ]
+      }
+    },
+    {
+      "username": "technicien",
+      "enabled": true,
+      "firstName": "Tarek",
+      "lastName": "Technicien",
+      "email": "technicien@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "TECHNICIEN",
+        "default-roles-tukhnanutha"
+      ]
+    },
+    {
+      "username": "direction",
+      "enabled": true,
+      "firstName": "Dalila",
+      "lastName": "Direction",
+      "email": "direction@demo.tukhnanutha.tn",
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "DIRECTION",
+        "default-roles-tukhnanutha"
+      ]
+    },
+    {
+      "username": "service-account-simulateur",
+      "enabled": true,
+      "serviceAccountClientId": "simulateur",
+      "realmRoles": [
+        "SIMULATEUR",
+        "IDENTIFIANTS_MQTT",
+        "default-roles-tukhnanutha"
+      ]
+    },
+    {
+      "username": "service-account-incident-service",
+      "enabled": true,
+      "serviceAccountClientId": "incident-service",
+      "realmRoles": [
+        "DESTINATAIRES_NOTIFICATION",
+        "default-roles-tukhnanutha"
+      ]
+    },
+    {
+      "username": "service-account-campagne-service",
+      "enabled": true,
+      "serviceAccountClientId": "campagne-service",
+      "realmRoles": [
+        "DIFFUSION_CAMPAGNES",
+        "default-roles-tukhnanutha"
+      ]
+    },
+    {
+      "username": "service-account-gestion-utilisateurs",
+      "enabled": true,
+      "serviceAccountClientId": "gestion-utilisateurs",
+      "realmRoles": [
+        "default-roles-tukhnanutha"
+      ],
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "view-realm"
+        ]
+      }
+    }
+  ]
+}

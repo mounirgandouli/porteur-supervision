@@ -1,0 +1,4 @@
+# Point d'entrée Docker depuis la racine du projet : docker compose up --build -d
+# Toute la définition (services, volumes, réseau) est dans infra/docker-compose.yml.
+include:
+  - infra/docker-compose.yml

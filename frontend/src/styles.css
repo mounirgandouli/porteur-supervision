@@ -1,0 +1,397 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+/* ==== Système de design (v0.1) ==== */
+:root {
+  /* palette : console de supervision (thème sombre) */
+  --marine: #070d18;
+  --fond: #0b1220;
+  --surface: #111a2e;
+  --surface-haute: #16223a;
+  --texte: #e6edf7;
+  --texte-discret: #9aa8bd;
+  --texte-desactive: #5c6b82;
+  --bordure: #22304d;
+  --survol: #1a2742;
+  --entete-tableau: #16223a;
+  --ligne-alternee: transparent;
+  --champ: #0f1828;
+  --accent: #f5a524;
+  --accent-fonce: #0b1220;
+  --ok: #34d399;
+  --alerte: #fbbf24;
+  --panne: #f87171;
+  --info: #60a5fa;
+  --ia: #a78bfa;
+  --neutre: #9aa8bd;
+  --fond-carte: #111a2e;
+
+  /* typographie */
+  --police: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --t-12: 12px;
+  --t-14: 14px;
+  --t-16: 16px;
+  --t-20: 20px;
+  --t-24: 24px;
+  --t-32: 32px;
+
+  /* espacements */
+  --e-1: 4px;
+  --e-2: 8px;
+  --e-3: 12px;
+  --e-4: 16px;
+  --e-5: 24px;
+  --e-6: 32px;
+
+  --rayon-carte: 10px;
+  --rayon-champ: 8px;
+  --ombre-carte: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.015) inset;
+  --anneau-focus: 0 0 0 3px rgba(245, 165, 36, 0.4);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--fond);
+  color: var(--texte);
+  font-family: var(--police);
+  font-size: var(--t-14);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  color: var(--texte);
+  font-family: var(--police);
+}
+
+h1 {
+  font-size: var(--t-24);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  font-weight: 600;
+}
+
+a {
+  color: var(--info);
+}
+
+::selection {
+  background: rgba(245, 165, 36, 0.35);
+  color: var(--texte);
+}
+
+/* Polices à chasse fixe : codes de Porteurs, numéros, heures, valeurs et compteurs */
+.code, code, .num, .nombre, td.num, th.num, td.nombre, time, .compteur, .horodatage, .valeur {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+/* focus visible homogène */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--anneau-focus);
+}
+
+/* ==== Boutons ==== */
+button, .bouton {
+  font-family: var(--police);
+}
+
+.bouton, .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: var(--rayon-champ);
+  border: 1px solid var(--bordure);
+  background: var(--surface-haute);
+  color: var(--texte);
+  font: 500 var(--t-14) var(--police);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.bouton:hover, .btn:hover {
+  background: var(--survol);
+  border-color: #2f4268;
+}
+
+.bouton.principal, .btn.principal {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fonce);
+  font-weight: 600;
+}
+
+.bouton.principal:hover, .btn.principal:hover {
+  background: #ffb73d;
+  border-color: #ffb73d;
+}
+
+.bouton.danger, .btn.danger {
+  background: color-mix(in srgb, var(--panne) 12%, transparent);
+  border-color: color-mix(in srgb, var(--panne) 40%, transparent);
+  color: var(--panne);
+}
+
+.bouton.discret, .btn.discret {
+  background: transparent;
+  border-color: transparent;
+  color: var(--texte-discret);
+}
+
+button:disabled, .bouton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ==== Champs ==== */
+input:not([type='checkbox']):not([type='radio']), select, textarea {
+  font-family: var(--police);
+  font-size: var(--t-14);
+  color: var(--texte);
+  background: var(--champ);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-champ);
+}
+
+input::placeholder, textarea::placeholder {
+  color: var(--texte-desactive);
+}
+
+input:not([type='checkbox']):not([type='radio']):focus, select:focus, textarea:focus {
+  border-color: var(--accent);
+}
+
+option {
+  background: var(--surface-haute);
+  color: var(--texte);
+}
+
+input[type='checkbox'], input[type='radio'] {
+  accent-color: var(--accent);
+}
+
+label {
+  color: var(--texte);
+}
+
+/* ==== Cartes, tableaux, états ==== */
+.carte-ds {
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-carte);
+  box-shadow: var(--ombre-carte);
+  padding: var(--e-4);
+}
+
+.etat-vide {
+  padding: var(--e-5);
+  text-align: center;
+  color: var(--texte-discret);
+  border: 1px dashed var(--bordure);
+  border-radius: var(--rayon-carte);
+  background: var(--surface);
+}
+
+/* ==== Badges (fond pâle, texte foncé, toujours avec le mot) ==== */
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: var(--t-12);
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--c, var(--neutre)) 15%, transparent);
+  color: var(--c, var(--neutre));
+  border: 1px solid color-mix(in srgb, var(--c, var(--neutre)) 35%, transparent);
+}
+
+/* Compteurs SLA : vert / orange / rouge + texte */
+.compteur.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); }
+.compteur.bientot { background: color-mix(in srgb, var(--alerte) 15%, transparent); color: var(--alerte); border: 1px solid color-mix(in srgb, var(--alerte) 35%, transparent); }
+.compteur.depasse { background: color-mix(in srgb, var(--panne) 15%, transparent); color: var(--panne); border: 1px solid color-mix(in srgb, var(--panne) 35%, transparent); }
+.compteur.ok, .compteur.bientot, .compteur.depasse { padding: 2px 10px; border-radius: 999px; }
+
+/* Toasts */
+.toast {
+  background: var(--surface-haute);
+  color: var(--texte);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-carte);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* Leaflet : tuiles assombries (calque des tuiles uniquement, pas les marqueurs) */
+.leaflet-container {
+  font-family: var(--police);
+  background: #0d1626;
+}
+
+.leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.92) saturate(0.55);
+}
+
+.leaflet-control-attribution {
+  background: rgba(11, 18, 32, 0.78) !important;
+  color: var(--texte-discret) !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--info) !important;
+}
+
+.leaflet-bar a, .leaflet-bar a:hover {
+  background: var(--surface-haute);
+  color: var(--texte);
+  border-bottom-color: var(--bordure);
+}
+
+.leaflet-bar a:hover {
+  background: var(--survol);
+}
+
+.leaflet-popup-content-wrapper, .leaflet-popup-tip {
+  background: var(--surface-haute);
+  color: var(--texte);
+}
+
+/* Contenu des pages : centré, marges régulières (éléments routés après <router-outlet>) */
+app-root > router-outlet ~ * {
+  display: block;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 24px 24px 40px;
+}
+
+@media (max-width: 600px) {
+  app-root > router-outlet ~ * {
+    padding: 16px 16px 24px;
+  }
+}
+
+/* Case à cocher collée à son libellé, sur la même ligne, à gauche */
+label:has(> input[type='checkbox']),
+label:has(> input[type='radio']) {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: auto;
+  color: var(--texte);
+  font-size: var(--t-14);
+}
+
+fieldset.domaines-controle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-champ);
+  padding: 10px 14px;
+}
+
+fieldset.domaines-controle > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Tableaux : en-tête gris clair, lignes alternées, survol
+   (:not(#_) relève la spécificité pour passer devant les styles propres aux composants) */
+table th:not(#_) {
+  background: var(--entete-tableau);
+  color: var(--texte-discret);
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-variant-caps: all-small-caps;
+}
+
+table tbody tr:nth-child(even):not(.choisi):not(#_) {
+  background: var(--ligne-alternee);
+}
+
+table tbody tr:hover:not(.choisi):not(#_) {
+  background: var(--survol);
+}
+
+table tbody tr.choisi:not(#_) {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
+table td:not(#_) {
+  border-bottom-color: var(--bordure);
+}
+
+td.num, th.num, td.nombre, th.nombre {
+  text-align: right;
+}
+/* */
+
+/* Indicateurs clés : pastille de statut lumineuse (point coloré, halo discret) */
+.pastille-statut {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c, var(--ok));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c, var(--ok)) 20%, transparent), 0 0 8px color-mix(in srgb, var(--c, var(--ok)) 55%, transparent);
+}
+
+/* Barres de défilement discrètes */
+* {
+  scrollbar-color: #2a3a5c var(--fond);
+}
+
+/* Indicateurs clés : grands chiffres à chasse fixe, pastille lumineuse devant le libellé */
+.tuile-valeur, .tuile .valeur, .chiffre .valeur {
+  font-family: var(--mono);
+  letter-spacing: -0.02em;
+}
+
+.tuile-libelle::before, .chiffre > h3::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent), 0 0 8px color-mix(in srgb, var(--ok) 55%, transparent);
+}
+
+.tuile-alerte .tuile-libelle::before {
+  background: var(--alerte);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--alerte) 20%, transparent), 0 0 8px color-mix(in srgb, var(--alerte) 55%, transparent);
+}

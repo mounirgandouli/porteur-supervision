@@ -1,0 +1,68 @@
+spring:
+  application:
+    name: simulator
+  main:
+    web-application-type: none
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      # seules les interventions terminées après le démarrage réparent un Porteur
+      auto-offset-reset: latest
+    producer:
+      properties:
+        max.block.ms: 5000
+
+simulateur:
+  # taille du jeu de données initial (créé seulement si le service Parc est vide)
+  nombre-porteurs: 24
+  intervalle-ms: 5000
+  # 60 = une minute réelle correspond à une heure simulée (une journée en 24 minutes)
+  # 288 = une journée en 5 minutes (valeur utilisée dans docker-compose.yml)
+  acceleration: 60
+  heure-depart: 8
+  # par Porteur et par envoi (5 s réelles) : ~0,03 panne par journée simulée à x288, ~0,15 à x60
+  probabilite-panne: 0.0005
+  # false : plus aucune panne aléatoire (seules les pannes injectées à la main)
+  pannes-aleatoires: ${SIMULATEUR_PANNES_ALEATOIRES:true}
+  graine: 2026
+  # commandes à distance (BF6) : ~5 % d'échecs simulés, redémarrage d'un cœur en 3 s
+  probabilite-echec-commande: 0.05
+  duree-redemarrage-ms: 3000
+
+# Interventions (BF7) : une intervention TERMINEE répare le Porteur (seul moyen de réparer une panne BATTERIE forcée)
+interventions:
+  kafka:
+    enabled: true
+    topic: interventions
+
+# Pannes connues du simulateur (début / fin) : étiquettes pour l'entraînement de l'IA (BF8)
+pannes:
+  kafka:
+    enabled: true
+    topic: pannes
+
+parc:
+  # service Parc appelé directement (réseau interne), avec le jeton du compte de service ci-dessous
+  url: http://localhost:8083
+  # le simulateur relit le registre du parc à cette période (nouveaux Porteurs, retraits, déplacements)
+  periode-synchronisation-ms: 30000
+
+mqtt:
+  utilisateur: ${MQTT_UTILISATEUR:simulateur}
+  mot-de-passe: ${MQTT_MOT_DE_PASSE:}
+  broker-url: ${MQTT_BROKER_URL:ssl://localhost:8883}
+  ca-fichier: ${MQTT_CA_FICHIER:../infra/mosquitto/certs/ca.crt}
+  client-id: simulateur-parc
+  topic-telemetrie: porteurs/{code}/telemetry
+  # pannes forcées pour les démonstrations : {"porteurCode":"TN-SOU-001","panne":"BATTERIE","dureeTicks":20}
+  # (aussi ECHEC_COMMANDE, et DEGRADATION_BATTERIE : baisse lente de la charge, BF8)
+  topic-pannes: simulateur/pannes
+  topic-commandes: porteurs/+/commandes
+  topic-accuses: porteurs/{code}/commandes/ack
+  qos: 1
+
+# Compte de service Keycloak du simulateur : secret injecté et rôle interne IDENTIFIANTS_MQTT.
+securite:
+  token-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/token
+  client-id: simulateur
+  client-secret: ${SIMULATEUR_CLIENT_SECRET}

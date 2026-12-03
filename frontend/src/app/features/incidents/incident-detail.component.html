@@ -1,0 +1,139 @@
+<p><a routerLink="/incidents" class="bouton">← Retour aux incidents</a></p>
+
+@if (introuvable()) {
+  <div class="bandeau erreur" role="alert">Incident introuvable ou hors de votre périmètre.</div>
+} @else if (incident()) {
+  @let i = incident()!;
+  <header class="barre">
+    <div>
+      <h1>{{ i.numero }} · {{ i.porteurCode }}</h1>
+      <p class="sous-titre">
+        <span class="badge" [style.--c]="couleursPriorite[i.priorite]">{{ libellesPriorite[i.priorite] }}</span>
+        · {{ libellesStatut[i.statut] }}
+        · ouvert le {{ i.creeLe | date: 'dd/MM/yyyy HH:mm' }}
+        @if (i.reouvertures > 0) { · rouvert {{ i.reouvertures }} {{ i.reouvertures > 1 ? 'fois' : 'fois' }} }
+        @if (i.escaladeCycle) { · <span class="escalade">{{ libellesEscalade[i.escaladeCycle] }}</span> }
+      </p>
+    </div>
+    <span class="actions">
+      @if (peutAcquitter()) {
+        <button type="button" class="bouton principal" (click)="acquitter()" [disabled]="enCours()">Acquitter</button>
+      }
+      @if (peutCreerIntervention()) {
+        @if (parametresPreventif(); as preventif) {
+          <a class="bouton" routerLink="/interventions" [queryParams]="preventif">Planifier une intervention préventive</a>
+        } @else {
+          <a class="bouton" routerLink="/interventions" [queryParams]="parametresIntervention()">Créer une intervention</a>
+        }
+      }
+      @if (peutResoudre()) {
+        <button type="button" class="bouton" (click)="resolutionOuverte.set(!resolutionOuverte())">Résoudre</button>
+      }
+    </span>
+  </header>
+
+  @if (erreur(); as e) {
+    <div class="bandeau erreur" role="alert">{{ e }}</div>
+  }
+  @if (succes(); as s) {
+    <div class="bandeau succes" role="status">{{ s }}</div>
+  }
+
+  @if (i.resolutionProposee && peutResoudre()) {
+    <div class="bandeau proposition" role="status">
+      <strong>Résolution proposée : toutes les alertes sont résolues</strong> et aucune intervention n’est en cours. Les escalades sont arrêtées ; l’incident peut être résolu sans acquittement préalable.
+      <button type="button" class="bouton principal" (click)="resolutionOuverte.set(true)">Résoudre l’incident</button>
+    </div>
+  }
+
+  @if (resolutionOuverte() && peutResoudre()) {
+    <section class="panneau" aria-label="Résolution de l’incident">
+      <h2>Résoudre l’incident</h2>
+      <label>Commentaire de résolution (10 caractères au moins)
+        <textarea [value]="commentaireResolution()" (input)="commentaireResolution.set($any($event.target).value)"
+                  placeholder="Ex. : batterie remplacée sur site, charge revenue à 80 %"></textarea>
+      </label>
+      <p class="actions">
+        <button type="button" class="bouton principal" (click)="resoudre()" [disabled]="enCours() || !commentaireValide()">Confirmer la résolution</button>
+        <button type="button" class="bouton" (click)="resolutionOuverte.set(false)">Annuler</button>
+      </p>
+    </section>
+  }
+
+  <div class="grille-sla">
+    <div class="carte-sla">
+      <span class="titre">Délai d’acquittement</span>
+      @if (acquittement(); as c) {
+        <span class="compteur" [class]="'compteur ' + c.urgence">{{ c.texte }}</span>
+      } @else if (i.acquitteLe) {
+        <span class="compteur fait">Acquitté par {{ i.acquittePar }} à {{ i.acquitteLe | date: 'HH:mm' }}</span>
+      } @else { <span class="compteur fait">—</span> }
+      <span class="discret">Échéance : {{ i.echeanceAcquittement | date: 'dd/MM HH:mm:ss' }}</span>
+    </div>
+    <div class="carte-sla">
+      <span class="titre">Délai de résolution</span>
+      @if (resolution(); as c) {
+        <span class="compteur" [class]="'compteur ' + c.urgence">{{ c.texte }}</span>
+      } @else if (i.resoluLe) {
+        <span class="compteur fait">Résolu par {{ i.resoluPar }} à {{ i.resoluLe | date: 'HH:mm' }}</span>
+      } @else { <span class="compteur fait">—</span> }
+      <span class="discret">Échéance : {{ i.echeanceResolution | date: 'dd/MM HH:mm:ss' }}</span>
+    </div>
+  </div>
+
+  @if (i.commentaireResolution) {
+    <p class="panneau"><strong>Résolution :</strong> {{ i.commentaireResolution }}</p>
+  }
+
+  <section class="panneau" aria-label="Alertes de l’incident">
+    <h2>Alertes ({{ i.alertes.length }})</h2>
+    <ul class="liste-simple">
+      @for (a of i.alertes; track $index) {
+        <li>
+          <span class="badge" [style.--c]="couleursSeverite[a.severite]">{{ libellesSeverite[a.severite] }}</span>
+          {{ a.message }}
+          @if (a.type === 'PREDICTION') { <span class="preventive">alerte préventive (IA)</span> }
+          @if (a.remplaceeParAlerteId) { <span class="preventive">remplacée par l’alerte réelle #{{ a.remplaceeParAlerteId }}</span> }
+          <span class="discret"> · {{ a.ouverteLe | date: 'dd/MM HH:mm' }}{{ a.resolueLe ? ' → résolue à ' + (a.resolueLe | date: 'HH:mm') : '' }}</span>
+        </li>
+      }
+    </ul>
+  </section>
+
+  <section class="panneau" aria-label="Interventions liées">
+    <h2>Interventions liées ({{ i.interventions.length }})</h2>
+    @if (i.interventions.length === 0) {
+      <p class="discret">Aucune intervention n’est liée à cet incident.</p>
+    } @else {
+      <ul class="liste-simple">
+        @for (v of i.interventions; track v.interventionId) {
+          <li>Intervention n° {{ v.interventionId }} · {{ v.technicien ?? 'non assignée' }} · {{ v.statut }}</li>
+        }
+      </ul>
+    }
+  </section>
+
+  @if (auth.permissions().lirePredictions) {
+    <app-assistant-ia [codePorteur]="i.porteurCode" />
+  }
+
+  <section class="panneau" aria-label="Chronologie">
+    <h2>Chronologie</h2>
+    <ul class="chronologie">
+      @for (e of i.evenements; track $index) {
+        <li>
+          <span class="quand">{{ e.instant | date: 'dd/MM HH:mm:ss' }}</span>
+          <span>{{ e.detail }} <span class="discret">({{ e.auteur }})</span></span>
+        </li>
+      }
+    </ul>
+    @if (peutGerer() && i.statut !== 'CLOTURE') {
+      <label>Ajouter une note
+        <textarea [value]="note()" (input)="note.set($any($event.target).value)" maxlength="500"></textarea>
+      </label>
+      <p><button type="button" class="bouton" (click)="commenter()" [disabled]="enCours() || !note().trim()">Ajouter la note</button></p>
+    }
+  </section>
+} @else {
+  <p class="vide">Chargement…</p>
+}

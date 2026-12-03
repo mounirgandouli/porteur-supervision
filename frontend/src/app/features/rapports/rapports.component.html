@@ -1,0 +1,277 @@
+<header class="barre">
+  <div>
+    <h1>Tableau de bord</h1>
+    <p class="sous-titre">
+      {{ d()?.periode?.libelle ?? '…' }}
+      @if (d(); as i) { · {{ i.nombrePorteurs }} Porteur(s) }
+    </p>
+  </div>
+  <div class="exports">
+    <button type="button" class="bouton" (click)="exporter('pdf')" [disabled]="exportEnCours() !== null || !d()">
+      {{ exportEnCours() === 'pdf' ? 'Export…' : 'Exporter PDF' }}
+    </button>
+    <button type="button" class="bouton" (click)="exporter('xlsx')" [disabled]="exportEnCours() !== null || !d()">
+      {{ exportEnCours() === 'xlsx' ? 'Export…' : 'Exporter Excel' }}
+    </button>
+  </div>
+</header>
+
+<section class="filtres" aria-label="Filtres">
+  <div class="periodes" role="group" aria-label="Période">
+    @for (p of periodes; track p) {
+      <button type="button" [class.actif]="filtres().periode === p" [attr.aria-pressed]="filtres().periode === p"
+              (click)="choisirPeriode(p)">{{ libellesPeriode[p] }}</button>
+    }
+  </div>
+  @if (filtres().periode === 'PERSONNALISEE') {
+    <label>Du <input type="date" [value]="filtres().debut" (change)="changer('debut', $any($event.target).value)" /></label>
+    <label>au <input type="date" [value]="filtres().fin" (change)="changer('fin', $any($event.target).value)" /></label>
+    <button type="button" class="bouton principal" (click)="charger()">Appliquer</button>
+  }
+  <label>Ville
+    <select (change)="changer('ville', $any($event.target).value)">
+      <option value="">Toutes</option>
+      @for (v of d()?.villes ?? []; track v) {
+        <option [value]="v" [selected]="v === filtres().ville">{{ v }}</option>
+      }
+    </select>
+  </label>
+  <label>Type
+    <select (change)="changer('type', $any($event.target).value)">
+      <option value="">Tous</option>
+      @for (t of d()?.types ?? []; track t) {
+        <option [value]="t" [selected]="t === filtres().type">{{ t }}</option>
+      }
+    </select>
+  </label>
+</section>
+
+@if (erreur(); as e) {
+  <div class="bandeau erreur" role="alert">{{ e }}</div>
+}
+@if (message(); as m) {
+  <div class="bandeau succes" role="status">{{ m }}</div>
+}
+@if (d()?.filiale; as f) {
+  <div class="bandeau perimetre" role="note">Indicateurs de la filiale <strong>{{ f }}</strong> : les autres sections ne sont pas affichées.</div>
+}
+
+@if (d(); as i) {
+  @if (i.sections.length === 0) {
+    <p class="vide">Aucun indicateur dans votre périmètre.</p>
+  }
+
+  @if (i.disponibilite; as dispo) {
+    <section class="section" aria-labelledby="t-dispo">
+      <h2 id="t-dispo">Disponibilité</h2>
+      <div class="tuiles">
+        @if (voit('DISPONIBILITE')) {
+          <div class="tuile"><span class="valeur">{{ dispo.tauxEnService ?? '—' }} %</span><span>du temps EN_SERVICE (hors maintenance)</span></div>
+          <div class="tuile"><span class="valeur">{{ dispo.tauxDegrade ?? '—' }} %</span><span>du temps dégradé</span></div>
+        }
+        @if (voit('DISPONIBILITE_RESEAU') || voit('DISPONIBILITE')) {
+          <div class="tuile"><span class="valeur">{{ dispo.tauxReseau ?? '—' }} %</span><span>disponibilité réseau (hors ligne exclu)</span></div>
+        }
+        @if (voit('DISPONIBILITE_ECRANS') || voit('DISPONIBILITE')) {
+          <div class="tuile"><span class="valeur">{{ dispo.tauxEcrans ?? '—' }} %</span><span>disponibilité des écrans</span></div>
+        }
+      </div>
+      <div class="graphiques">
+        <app-graphique-courbes titre="Évolution (%)" unite="%" [max]="100"
+                               [categories]="dispoSeries().categories" [series]="dispoSeries().evolution" />
+        <app-graphique-barres titre="Par ville (%)" unite="%" [max]="100"
+                              [categories]="dispoSeries().villes" [series]="dispoSeries().parVille" />
+      </div>
+      <details>
+        <summary>Détail par Porteur ({{ dispo.parPorteur.length }})</summary>
+        <table>
+          <thead><tr><th>Porteur</th><th>Ville</th><th>Type</th>
+            @if (voit('DISPONIBILITE')) { <th class="num">EN_SERVICE</th><th class="num">Dégradé</th> }
+            @if (dispo.tauxReseau !== null) { <th class="num">Réseau</th> }
+            @if (dispo.tauxEcrans !== null) { <th class="num">Écrans</th> }
+          </tr></thead>
+          <tbody>
+            @for (p of dispo.parPorteur; track p.code) {
+              <tr><td>{{ p.code }}</td><td>{{ p.ville }}</td><td>{{ p.type }}</td>
+                @if (voit('DISPONIBILITE')) { <td class="num">{{ p.enService ?? '—' }} %</td><td class="num">{{ p.degrade ?? '—' }} %</td> }
+                @if (dispo.tauxReseau !== null) { <td class="num">{{ p.reseau ?? '—' }} %</td> }
+                @if (dispo.tauxEcrans !== null) { <td class="num">{{ p.ecrans ?? '—' }}{{ p.ecrans !== null ? ' %' : '' }}</td> }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </details>
+    </section>
+  }
+
+  @if (i.energie; as e) {
+    <section class="section" aria-labelledby="t-energie">
+      <h2 id="t-energie">Énergie</h2>
+      <div class="tuiles">
+        <div class="tuile"><span class="valeur">{{ e.solaireKwh | number: '1.1-1' }} kWh</span><span>production solaire</span></div>
+        <div class="tuile"><span class="valeur">{{ e.eolienKwh | number: '1.1-1' }} kWh</span><span>production éolienne</span></div>
+        <div class="tuile"><span class="valeur">{{ e.consommationKwh | number: '1.1-1' }} kWh</span><span>consommation</span></div>
+        <div class="tuile" [class.negatif]="(e.bilanKwh ?? 0) < 0"><span class="valeur">{{ e.bilanKwh | number: '1.1-1' }} kWh</span><span>bilan</span></div>
+      </div>
+      <div class="graphiques">
+        <app-graphique-courbes titre="Évolution (kWh)" unite="kWh"
+                               [categories]="energieSeries().categories" [series]="energieSeries().evolution" />
+        <app-graphique-barres titre="Par ville (kWh)" unite="kWh"
+                              [categories]="energieSeries().villes" [series]="energieSeries().parVille" />
+      </div>
+    </section>
+  }
+
+  @if (i.alertes; as a) {
+    <section class="section" aria-labelledby="t-alertes">
+      <h2 id="t-alertes">Alertes</h2>
+      <div class="tuiles">
+        <div class="tuile"><span class="valeur">{{ a.total }}</span><span>alertes ouvertes sur la période</span></div>
+        <div class="tuile"><span class="valeur">{{ a.delaiMoyenAcquittementMin ?? '—' }} min</span><span>délai moyen d'acquittement</span></div>
+        <div class="tuile"><span class="valeur">{{ a.delaiMoyenResolutionMin ?? '—' }} min</span><span>délai moyen de résolution</span></div>
+        @for (f of filiales(); track f[0]) {
+          <div class="tuile petite"><span class="valeur">{{ f[1] }}</span><span>filiale {{ f[0] }}</span></div>
+        }
+      </div>
+      <div class="graphiques">
+        <app-graphique-courbes titre="Alertes ouvertes" [categories]="alertesSeries().categories" [series]="alertesSeries().evolution" />
+        <app-graphique-barres titre="Par sévérité" [categories]="['Sévérité']" [series]="alertesSeries().severite" />
+      </div>
+    </section>
+  }
+
+  @if (i.commandes; as c) {
+    <section class="section" aria-labelledby="t-commandes">
+      <h2 id="t-commandes">Commandes à distance</h2>
+      <div class="tuiles">
+        <div class="tuile"><span class="valeur">{{ c.tauxReussite ?? '—' }} %</span><span>de réussite ({{ c.terminees }} terminée(s) sur {{ c.total }})</span></div>
+      </div>
+      <table>
+        <thead><tr><th>Type</th><th class="num">Total</th><th class="num">Exécutées</th><th class="num">Échouées</th>
+          <th class="num">Expirées</th><th class="num">Réussite</th></tr></thead>
+        <tbody>
+          @for (t of c.parType; track t.type) {
+            <tr><td>{{ libellesCommande[t.type] ?? t.type }}</td><td class="num">{{ t.total }}</td><td class="num">{{ t.executees }}</td>
+              <td class="num">{{ t.echouees }}</td><td class="num">{{ t.expirees }}</td>
+              <td class="num">{{ t.tauxReussite ?? '—' }}{{ t.tauxReussite !== null ? ' %' : '' }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+
+  @if (i.interventions; as it) {
+    <section class="section" aria-labelledby="t-interventions">
+      <h2 id="t-interventions">Interventions</h2>
+      <div class="tuiles">
+        <div class="tuile"><span class="valeur">{{ it.total }}</span><span>interventions créées</span></div>
+        <div class="tuile"><span class="valeur">{{ it.delaiMoyenResolutionH ?? '—' }} h</span><span>délai moyen de résolution</span></div>
+        <div class="tuile petite"><span class="valeur">{{ it.parStatut['TERMINEE'] }}</span><span>terminées</span></div>
+        <div class="tuile petite"><span class="valeur">{{ it.parStatut['PLANIFIEE'] + it.parStatut['EN_COURS'] }}</span><span>ouvertes</span></div>
+      </div>
+      <table>
+        <thead><tr><th>Technicien</th><th class="num">Interventions</th><th class="num">Terminées</th><th class="num">Délai moyen</th></tr></thead>
+        <tbody>
+          @for (t of it.parTechnicien; track t.technicien) {
+            <tr><td>{{ t.nom }}</td><td class="num">{{ t.total }}</td><td class="num">{{ t.terminees }}</td>
+              <td class="num">{{ t.delaiMoyenResolutionH ?? '—' }}{{ t.delaiMoyenResolutionH !== null ? ' h' : '' }}</td></tr>
+          } @empty {
+            <tr><td colspan="4" class="vide">Aucune intervention sur la période.</td></tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+
+  @if (i.audience; as au) {
+    <section class="section" aria-labelledby="t-audience">
+      <h2 id="t-audience">Audience Wi-Fi</h2>
+      <div class="tuiles">
+        <div class="tuile"><span class="valeur">{{ au.moyenneSimultanee ?? '—' }}</span><span>utilisateurs connectés simultanément (moyenne)</span></div>
+      </div>
+      <div class="graphiques">
+        <app-graphique-barres titre="Par ville" unite="utilisateurs"
+                              [categories]="audienceSeries().villes" [series]="audienceSeries().parVille" />
+        <app-graphique-barres titre="Par heure de la journée (simulée)" unite="utilisateurs"
+                              [categories]="audienceSeries().heures" [series]="audienceSeries().parHeure" />
+      </div>
+    </section>
+  }
+
+  @if (i.incidents; as inc) {
+    <section class="section" aria-labelledby="t-incidents">
+      <h2 id="t-incidents">Incidents et SLA</h2>
+      <p>{{ inc.synthese }}</p>
+      <div class="tuiles">
+        <div class="tuile"><span class="valeur">{{ inc.global.total }}</span><span>incidents sur la période</span></div>
+        <div class="tuile"><span class="valeur">{{ inc.global.tauxAcquittement ?? '—' }} %</span><span>SLA d'acquittement respecté</span></div>
+        <div class="tuile"><span class="valeur">{{ inc.global.tauxResolution ?? '—' }} %</span><span>SLA de résolution respecté</span></div>
+        <div class="tuile"><span class="valeur">{{ inc.global.delaiMoyenAcquittementMin ?? '—' }} min</span><span>délai moyen d'acquittement</span></div>
+        <div class="tuile"><span class="valeur">{{ inc.global.delaiMoyenResolutionMin ?? '—' }} min</span><span>délai moyen de résolution</span></div>
+        <div class="tuile"><span class="valeur">{{ inc.global.escalades1 }}</span><span>incidents escaladés ({{ inc.global.escalades2 }} jusqu'à la Direction)</span></div>
+      </div>
+      <h3>Par priorité</h3>
+      <table class="tableau">
+        <thead><tr><th>Priorité</th><th>Incidents</th><th>Acquittement dans le délai</th><th>Résolution dans le délai</th><th>Délai moyen d'acquittement</th><th>Escaladés</th></tr></thead>
+        <tbody>
+          @for (l of inc.parPriorite; track l.cle) {
+            <tr><td>{{ libellePriorite(l.cle) }}</td><td>{{ l.total }}</td><td>{{ l.tauxAcquittement ?? '—' }} %</td>
+              <td>{{ l.tauxResolution ?? '—' }} %</td><td>{{ l.delaiMoyenAcquittementMin ?? '—' }} min</td><td>{{ l.escalades1 }}</td></tr>
+          }
+        </tbody>
+      </table>
+      @if (inc.parFiliale.length > 0) {
+        <h3>Par filiale</h3>
+        <table class="tableau">
+          <thead><tr><th>Filiale</th><th>Incidents</th><th>Acquittement dans le délai</th><th>Résolution dans le délai</th><th>Escaladés</th></tr></thead>
+          <tbody>
+            @for (l of inc.parFiliale; track l.cle) {
+              <tr><td>{{ l.cle }}</td><td>{{ l.total }}</td><td>{{ l.tauxAcquittement ?? '—' }} %</td>
+                <td>{{ l.tauxResolution ?? '—' }} %</td><td>{{ l.escalades1 }}</td></tr>
+            }
+          </tbody>
+        </table>
+      }
+      @if (inc.parTechnicien && inc.parTechnicien.length > 0) {
+        <h3>Par technicien</h3>
+        <table class="tableau">
+          <thead><tr><th>Technicien</th><th>Incidents</th><th>Acquittement dans le délai</th><th>Résolution dans le délai</th><th>Délai moyen de résolution</th></tr></thead>
+          <tbody>
+            @for (l of inc.parTechnicien; track l.cle) {
+              <tr><td>{{ l.cle }}</td><td>{{ l.total }}</td><td>{{ l.tauxAcquittement ?? '—' }} %</td>
+                <td>{{ l.tauxResolution ?? '—' }} %</td><td>{{ l.delaiMoyenResolutionMin ?? '—' }} min</td></tr>
+            }
+          </tbody>
+        </table>
+      }
+    </section>
+  }
+
+  @if (i.predictions; as ia) {
+    <section class="section" aria-labelledby="t-ia">
+      <h2 id="t-ia">IA prédictive</h2>
+      <p>{{ ia.synthese }}</p>
+      <div class="tuiles">
+        <div class="tuile"><span class="valeur">{{ ia.anticipees }} / {{ ia.pannes }}</span><span>pannes anticipées par l'IA ({{ ia.tauxAnticipation ?? '—' }} %)</span></div>
+        <div class="tuile"><span class="valeur">{{ ia.gainMoyenTexte ?? '—' }}</span><span>gagnées en moyenne avant la panne</span></div>
+        <div class="tuile"><span class="valeur">{{ ia.alertesPreventives }}</span><span>alertes préventives émises</span></div>
+      </div>
+      <h3>Les 5 Porteurs les plus à risque</h3>
+      <table class="tableau">
+        <thead><tr><th>Porteur</th><th>Ville</th><th>Risque</th><th>Autonomie prévue</th><th>Explication</th></tr></thead>
+        <tbody>
+          @for (p of ia.porteursARisque; track p.code) {
+            <tr><td>{{ p.code }}</td><td>{{ p.ville ?? '—' }}</td><td>{{ p.risque }}/100</td>
+              <td>{{ autonomie(p.autonomieH) }}</td><td>{{ p.explication ?? '—' }}</td></tr>
+          } @empty {
+            <tr><td colspan="5">Pas encore de prédiction.</td></tr>
+          }
+        </tbody>
+      </table>
+    </section>
+  }
+
+  <p class="discret">Généré le {{ i.genereLe | date: 'dd/MM/yyyy HH:mm' }} à partir des agrégats du service Rapports.</p>
+} @else if (chargement()) {
+  <p class="vide">Chargement des indicateurs…</p>
+}

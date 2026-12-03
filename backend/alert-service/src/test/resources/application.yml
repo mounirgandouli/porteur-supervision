@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:alertes;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS ALERTES
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: alertes
+        hbm2ddl:
+          create_namespaces: true
+
+alertes:
+  kafka:
+    # pas de broker : les tests appellent AlerteService directement, PublicateurAlertesMemoire capture les publications
+    enabled: false
+    topic-mesures: mesures
+    topic-statuts: statuts
+    topic-parc: parc
+    topic-alertes: alertes
+    # fin des interventions (BF7) : l'alerte liée est résolue quand le problème a disparu
+    topic-interventions: interventions
+    topic-predictions: predictions
+  origines-autorisees:
+    - http://localhost:*
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api
+
+# Le contrôle du silence de l'IA est appelé à la main par les tests (horloge réglable)
+ia:
+  silence-verification-ms: 3600000000

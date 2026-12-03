@@ -1,0 +1,13 @@
+# Les tests d'API remplacent l'annuaire Keycloak par une doublure en mémoire et fabriquent leurs jetons.
+annuaire:
+  url: http://localhost:1
+  realm: tukhnanutha
+  client-id: gestion-utilisateurs
+  client-secret: secret-de-test
+  # pas de Keycloak pendant les tests : la vérification des droits est testée à part (VerificationDroitsTest)
+  verification-demarrage: false
+
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api

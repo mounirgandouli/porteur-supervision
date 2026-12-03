@@ -1,0 +1,150 @@
+<header class="barre">
+  <div>
+    <h1>{{ titre() }}</h1>
+    <p class="sous-titre">
+      @if (auth.permissions().gererIncidents) {
+        Incidents regroupant les alertes d’un même Porteur, avec leurs délais d’acquittement et de résolution (SLA).
+      } @else if (auth.permissions().lireSla) {
+        Consultation{{ auth.utilisateur()?.filiale && auth.utilisateur()?.filiale !== 'TPOT' ? ' : incidents liés à votre filiale' : '' }}.
+      } @else {
+        Les incidents liés à vos interventions.
+      }
+    </p>
+  </div>
+  <span class="actions">
+    @if (peutRegler()) {
+      <button type="button" class="bouton" (click)="slaOuvert.set(!slaOuvert())">
+        {{ slaOuvert() ? 'Masquer les délais SLA' : 'Délais SLA' }}
+      </button>
+    }
+    @if (peutGerer()) {
+      <button type="button" class="bouton" (click)="ouvrirResolutionGroupee()">Résoudre les incidents dont toutes les alertes sont résolues</button>
+    }
+    <button type="button" class="bouton" (click)="charger()">Actualiser</button>
+  </span>
+</header>
+
+@if (erreur(); as e) {
+  <div class="bandeau erreur" role="alert">{{ e }}</div>
+}
+@if (succes(); as s) {
+  <div class="bandeau succes" role="status">{{ s }}</div>
+}
+
+@if (peutRegler() && slaOuvert()) {
+  <section class="panneau" aria-label="Délais SLA par priorité">
+    <h2>Délais SLA par priorité</h2>
+    <p class="discret">Les délais se comptent en temps réel, en minutes. Une modification s’applique aux incidents ouverts ou réévalués à partir de maintenant.</p>
+    @for (d of delais(); track d.priorite) {
+      <div class="edition-sla">
+        <strong><span class="badge" [style.--c]="couleursPriorite[d.priorite]">{{ libellesPriorite[d.priorite] }}</span></strong>
+        <label>Acquittement (min)
+          <input type="number" min="1" [value]="saisie()[d.priorite].ack" (input)="saisir(d.priorite, 'ack', $any($event.target).value)" />
+        </label>
+        <label>Résolution (min)
+          <input type="number" min="2" [value]="saisie()[d.priorite].res" (input)="saisir(d.priorite, 'res', $any($event.target).value)" />
+        </label>
+        <button type="button" class="bouton principal" (click)="enregistrerSla(d.priorite)">Enregistrer</button>
+      </div>
+    }
+  </section>
+}
+
+@if (peutGerer() && groupeOuvert()) {
+  <section class="panneau" aria-label="Résolution groupée">
+    <h2>Résoudre les incidents dont toutes les alertes sont résolues</h2>
+    @if (nombreResolvables() === null) {
+      <p class="discret">Comptage des incidents concernés…</p>
+    } @else if (nombreResolvables() === 0) {
+      <p class="discret">Aucun incident n’est concerné : aucun n’a toutes ses alertes résolues sans intervention en cours.</p>
+    } @else {
+      <p><strong>{{ nombreResolvables() }} incident(s)</strong> vont être résolus avec le même commentaire. Cette action est irréversible.</p>
+      <label>Commentaire de résolution (obligatoire, 10 caractères au moins)
+        <textarea [value]="commentaireGroupe()" (input)="commentaireGroupe.set($any($event.target).value)" rows="2"></textarea>
+      </label>
+      <span class="actions">
+        <button type="button" class="bouton principal" (click)="confirmerResolutionGroupee()" [disabled]="!commentaireGroupeValide()">
+          Confirmer : résoudre {{ nombreResolvables() }} incident(s)
+        </button>
+        <button type="button" class="bouton" (click)="groupeOuvert.set(false)">Annuler</button>
+      </span>
+    }
+  </section>
+}
+
+@if (synthese(); as s) {
+  <div class="synthese" aria-label="Synthèse">
+    <div class="pastille-synthese"><strong>{{ s.actifs }}</strong><span class="discret">Incidents actifs</span></div>
+    <div class="pastille-synthese" [class.alerte]="s.aAcquitter > 0"><strong>{{ s.aAcquitter }}</strong><span class="discret">À acquitter</span></div>
+    <div class="pastille-synthese" [class.alerte]="s.enRetard > 0"><strong>{{ s.enRetard }}</strong><span class="discret">En retard</span></div>
+    <div class="pastille-synthese"><strong>{{ s.resolutionsProposees }}</strong><span class="discret">Résolutions proposées</span></div>
+  </div>
+}
+
+<div class="filtres">
+  <label>Statut
+    <select (change)="filtrer('statut', $any($event.target).value)" aria-label="Filtrer par statut">
+      <option value="">Tous les statuts</option>
+      @for (s of statuts; track s) { <option [value]="s">{{ libellesStatut[s] }}</option> }
+    </select>
+  </label>
+  <label>Priorité
+    <select (change)="filtrer('priorite', $any($event.target).value)" aria-label="Filtrer par priorité">
+      <option value="">Toutes les priorités</option>
+      @for (p of priorites; track p) { <option [value]="p">{{ libellesPriorite[p] }}</option> }
+    </select>
+  </label>
+  <label>Porteur
+    <input type="search" placeholder="TN-SOU-001" [value]="filtrePorteur()" (change)="filtrerPorteur($any($event.target).value)" aria-label="Filtrer par Porteur" />
+  </label>
+  <label class="case">
+    <input type="checkbox" [checked]="actifsSeulement()" (change)="basculerActifs($any($event.target).checked)" /> Incidents actifs seulement
+  </label>
+</div>
+
+<div class="tableau-conteneur panneau">
+  <table>
+    <thead>
+      <tr>
+        <th>Incident</th><th>Porteur</th><th>Priorité</th><th>Statut</th><th>Ouvert le</th>
+        <th>Acquittement</th><th>Résolution</th><th>Escalade</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (i of affiches(); track i.id) {
+        <tr>
+          <td><a class="numero" [routerLink]="['/incidents', i.id]">{{ i.numero }}</a>
+            @if (i.reouvertures > 0) { <span class="discret"> · rouvert {{ i.reouvertures }} fois</span> }
+            @if (i.resolutionProposee) { <span class="discret"> · résolution proposée</span> }
+          </td>
+          <td>{{ i.porteurCode }}</td>
+          <td><span class="badge" [style.--c]="couleursPriorite[i.priorite]">{{ libellesPriorite[i.priorite] }}</span></td>
+          <td>{{ libellesStatut[i.statut] }}</td>
+          <td>{{ i.creeLe | date: 'dd/MM HH:mm' }}</td>
+          <td>
+            @if (acquittement(i); as c) {
+              <span class="compteur" [class]="'compteur ' + c.urgence">{{ c.texte }}</span>
+            } @else if (i.acquitteLe) {
+              <span class="compteur fait">Acquitté à {{ i.acquitteLe | date: 'HH:mm' }}</span>
+            } @else { <span class="compteur fait">—</span> }
+          </td>
+          <td>
+            @if (resolution(i); as c) {
+              <span class="compteur" [class]="'compteur ' + c.urgence">{{ c.texte }}</span>
+            } @else if (i.resoluLe) {
+              <span class="compteur fait">Résolu à {{ i.resoluLe | date: 'HH:mm' }}</span>
+            } @else { <span class="compteur fait">—</span> }
+          </td>
+          <td>
+            @if (i.escaladeCycle) { <span class="escalade">{{ libellesEscalade[i.escaladeCycle] }}</span> } @else { <span class="discret">—</span> }
+          </td>
+          <td><a class="bouton" [routerLink]="['/incidents', i.id]">Ouvrir</a></td>
+        </tr>
+      } @empty {
+        <tr><td colspan="9" class="vide">
+          @if (!charge()) { Chargement… } @else { Aucun incident{{ actifsSeulement() ? ' actif' : '' }} dans votre périmètre. }
+        </td></tr>
+      }
+    </tbody>
+  </table>
+</div>

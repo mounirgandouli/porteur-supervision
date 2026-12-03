@@ -1,0 +1,40 @@
+package tn.tukhnanutha.commandes.web;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
+/** Horloge de test que l'on peut avancer à la main. */
+class HorlogeReglable extends Clock {
+
+    private Instant maintenant;
+
+    HorlogeReglable(Instant depart) {
+        this.maintenant = depart;
+    }
+
+    void regler(Instant instant) {
+        maintenant = instant;
+    }
+
+    void avancer(Duration duree) {
+        maintenant = maintenant.plus(duree);
+    }
+
+    @Override
+    public ZoneId getZone() {
+        return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+        return this;
+    }
+
+    @Override
+    public Instant instant() {
+        return maintenant;
+    }
+}

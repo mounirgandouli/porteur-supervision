@@ -1,0 +1,176 @@
+<header class="barre">
+  <div>
+    <h1>Supervision des Porteurs</h1>
+    <p class="sous-titre">TPOT · parc simulé, rafraîchi toutes les 3 secondes</p>
+  </div>
+  <div class="horloges">
+    @if (stats()?.heureSimulee; as h) {
+      <p class="heure-simulee" [title]="'Cycle jour/nuit du simulateur'">Heure simulée <strong>{{ h }}</strong></p>
+    }
+    <p class="maj">
+      @if (derniereMaj(); as d) {
+        Mis à jour à {{ d | date: 'HH:mm:ss' }}
+      }
+    </p>
+  </div>
+</header>
+
+@if (erreur(); as e) {
+  <div class="erreur" role="alert">{{ e }}</div>
+}
+
+<section class="tuiles" aria-label="Indicateurs du parc">
+  <article class="tuile">
+    <span class="tuile-libelle">Porteurs</span>
+    <strong class="tuile-valeur">{{ stats()?.total ?? 0 }}</strong>
+    <span class="tuile-detail">
+      <span class="point" [style.background]="couleurs.EN_SERVICE"></span>{{ stats()?.enService ?? 0 }} en service
+      @if (stats()?.enMaintenance) {
+        · <span class="point" [style.background]="couleurs.EN_MAINTENANCE"></span>{{ stats()?.enMaintenance }} en maintenance
+      }
+    </span>
+  </article>
+  <article class="tuile" [class.tuile-alerte]="(stats()?.degrades ?? 0) + (stats()?.horsLigne ?? 0) > 0">
+    <span class="tuile-libelle">À surveiller</span>
+    <strong class="tuile-valeur">{{ (stats()?.degrades ?? 0) + (stats()?.horsLigne ?? 0) }}</strong>
+    <span class="tuile-detail">{{ stats()?.degrades ?? 0 }} {{ accorder(stats()?.degrades ?? 0, 'dégradé') }} · {{ stats()?.horsLigne ?? 0 }} hors ligne</span>
+  </article>
+  <article class="tuile">
+    <span class="tuile-libelle">Utilisateurs Wi-Fi</span>
+    <strong class="tuile-valeur">{{ stats()?.utilisateursWifi ?? 0 | number }}</strong>
+    <span class="tuile-detail">{{ accorder(stats()?.utilisateursWifi ?? 0, 'connecté') }} en ce moment</span>
+  </article>
+  <article class="tuile">
+    <span class="tuile-libelle">Batterie moyenne</span>
+    <strong class="tuile-valeur">{{ stats()?.batterieMoyennePct ?? 0 | number: '1.0-0' }} %</strong>
+    <span class="tuile-detail">
+      Bilan énergie {{ bilanEnergie() >= 0 ? '+' : '' }}{{ bilanEnergie() | number: '1.0-0' }} W
+    </span>
+  </article>
+</section>
+
+@if (auth.permissions().lireAlertes) {
+<section id="alertes" class="panneau alertes-panneau" aria-label="Alertes actives">
+  <app-panneau-alertes (porteur)="voirPorteur($event)" />
+</section>
+}
+
+@if (auth.permissions().lirePredictions && auth.permissions().lireAlertes) {
+<section class="panneau risques-panneau" aria-label="Porteurs à risque">
+  <app-porteurs-a-risque (porteur)="voirPorteur($event)" />
+</section>
+}
+
+@if (auth.permissions().forcerPannes) {
+<section class="panneau demo-globale" aria-label="Pannes de démonstration sur plusieurs Porteurs">
+  <h2>Démo du simulateur · action globale</h2>
+  <p class="sous-titre">Injecte des pannes simulées dans le parc. Les pannes cochées se cumulent ; elles n'affectent pas de données réelles.</p>
+  <div class="options-demo-globale">
+    <label>Cible
+      <select [value]="porteeDemo()" (change)="porteeDemo.set($any($event.target).value)">
+        <option value="PARC">Tout le parc</option><option value="VILLE">Une ville</option><option value="TYPE">Un type de Porteur</option>
+      </select>
+    </label>
+    @if (porteeDemo() === 'VILLE') {
+      <label>Ville <select [value]="villeDemo()" (change)="villeDemo.set($any($event.target).value)">
+        @for (v of villesDemo; track v) { <option [value]="v">{{ v }}</option> }
+      </select></label>
+    }
+    @if (porteeDemo() === 'TYPE') {
+      <label>Type <select [value]="typeDemo()" (change)="typeDemo.set($any($event.target).value)">
+        <option value="A">Type A</option><option value="B">Type B</option><option value="C">Type C</option><option value="D">Type D</option>
+      </select></label>
+    }
+    <label>Sévérité <select [value]="severiteDemo()" (change)="severiteDemo.set($any($event.target).value)">
+      <option value="LEGERE">Légère</option><option value="MOYENNE">Moyenne</option><option value="CRITIQUE">Critique</option>
+    </select></label>
+    <label>Durée <select [value]="dureeDemo()" (change)="dureeDemo.set(+$any($event.target).value)">
+      @for (n of dureesDemo; track n) { <option [value]="n">{{ libelleDuree(n) }}</option> }
+    </select></label>
+  </div>
+  <div class="choix-pannes">
+    @for (p of choixPannes; track p.code) {
+      <label><input type="checkbox" [checked]="pannesGlobales().includes(p.code)"
+        (change)="basculerPanneGlobale(p.code, $any($event.target).checked)" /> {{ p.libelle }}</label>
+    }
+  </div>
+  <div class="actions-demo-globale">
+    <button type="button" [disabled]="actionDemoEnCours()" (click)="lancerActionGroupe()">Injecter sur la cible</button>
+    <button type="button" class="restaurer" [disabled]="actionDemoEnCours()" (click)="lancerActionGroupe(true)">Restaurer la cible</button>
+  </div>
+  @if (retourActionDemo(); as retour) {
+    <p class="retour-demo-globale" [class.erreur]="retour.erreur" role="status">{{ retour.texte }}</p>
+  }
+</section>
+}
+
+<main class="grille" [class.avec-detail]="selection()">
+  <section class="panneau carte-panneau" aria-label="Carte du parc">
+    <app-carte [points]="points()" [selection]="selectionCode()" (selectionner)="choisir($event)" />
+    <div class="legende">
+      @for (s of statuts; track s) {
+        <span><span class="point" [style.background]="couleurs[s]"></span>{{ libelles[s] }}</span>
+      }
+    </div>
+  </section>
+
+  <section class="panneau liste-panneau" aria-label="Liste des Porteurs">
+    <div class="filtres" role="tablist">
+      @for (f of filtres(); track f.valeur) {
+        <button type="button" role="tab" [class.actif]="filtre() === f.valeur"
+                [attr.aria-selected]="filtre() === f.valeur" (click)="filtre.set(f.valeur)">
+          {{ f.libelle }} <span class="compte">{{ f.nombre }}</span>
+        </button>
+      }
+    </div>
+
+    <div class="tableau-conteneur">
+      <table>
+        <thead>
+          <tr>
+            <th>Porteur</th>
+            <th>Statut</th>
+            <th class="num">Batterie</th>
+            <th class="num">Wi-Fi</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of porteursFiltres(); track p.code) {
+            <tr [class.choisi]="p.code === selectionCode()" (click)="choisir(p.code)" tabindex="0"
+                (keydown.enter)="choisir(p.code)">
+              <td>
+                <span class="code">{{ p.code }}</span>
+                <span class="ville">{{ p.ville }} · type {{ p.type }}</span>
+              </td>
+              <td>
+                <span class="statut" [style.--c]="couleurs[statutAffiche(p)]">{{ libelles[statutAffiche(p)] }}</span>
+                @if (p.modeEconomie) {
+                  <span class="economie" title="Mode économie : écran à 40 %, consommation réduite">Éco</span>
+                }
+                @if (p.pannesSimulees?.length) {
+                  <span class="panne-simulee" [title]="'Panne simulée : ' + p.pannesSimulees!.join(', ')">Démo · {{ p.pannesSimulees!.length }}</span>
+                }
+              </td>
+              <td class="num">
+                <span class="jauge" [attr.aria-label]="(p.batteriePct | number: '1.0-0') + ' %'">
+                  <span class="jauge-remplie" [style.width.%]="p.batteriePct"
+                        [class.faible]="p.batteriePct < 20"></span>
+                </span>
+                {{ p.batteriePct | number: '1.0-0' }} %
+              </td>
+              <td class="num">{{ p.utilisateursWifi }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="vide">Aucun Porteur en service. Ajoutez-en depuis la gestion du parc et lancez le simulateur.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  @if (selection(); as p) {
+    <aside class="panneau detail-panneau" aria-label="Détail du Porteur">
+      <app-detail-porteur [porteur]="p" [mesures]="mesures()" (fermer)="fermerDetail()" />
+    </aside>
+  }
+</main>

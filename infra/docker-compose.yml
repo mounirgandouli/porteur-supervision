@@ -1,0 +1,575 @@
+# Ports publiés : frontend (4200), gateway (8080, point d'entrée unique de l'API), Keycloak (8180), Kafka UI (8090),
+# Grafana (3000).
+# Les services et l'infrastructure ne sont joignables que sur le réseau interne ; pour le mode développement
+# (services lancés hors Docker), docker-compose.dev.yml republie PostgreSQL, Mosquitto et Kafka.
+# Lancement depuis la racine du projet : docker compose up --build -d (compose.yaml inclut ce fichier),
+# ou depuis n'importe où : docker compose -f infra/docker-compose.yml up --build -d. Chemins relatifs à infra/.
+
+# Nom de projet fixe : mêmes volumes (porteur-supervision_pgdata, _kafkadata, _keycloakdata) quel que soit le dossier.
+name: porteur-supervision
+
+services:
+
+  mqtt-initialisation:
+    image: python:3.12-alpine
+    entrypoint: ["python", "/initialiser.py"]
+    environment:
+      MQTT_PARC_MOT_DE_PASSE: ${MQTT_PARC_MOT_DE_PASSE:?Secret MQTT parc requis}
+      MQTT_TELEMETRIE_MOT_DE_PASSE: ${MQTT_TELEMETRIE_MOT_DE_PASSE:?Secret MQTT télémétrie requis}
+      MQTT_COMMANDES_MOT_DE_PASSE: ${MQTT_COMMANDES_MOT_DE_PASSE:?Secret MQTT commandes requis}
+      MQTT_SIMULATEUR_MOT_DE_PASSE: ${MQTT_SIMULATEUR_MOT_DE_PASSE:?Secret MQTT simulateur requis}
+    volumes:
+      - ./mosquitto/initialiser.py:/initialiser.py:ro
+      - ./mosquitto/roles.json:/roles.json:ro
+      - ./mosquitto/certs:/mosquitto/certs:ro
+      - mqttdata:/mosquitto/data
+
+  mosquitto:
+    # Version locale vérifiée : 2.1.2, ACL %u prises en charge. Digest immuable.
+    image: eclipse-mosquitto@sha256:860aeb5d63ce509508f6dcfb2bc8a1c1dd2bc60555b562b45ce90e52d8dabb0f
+    container_name: ps-mosquitto
+    depends_on:
+      mqtt-initialisation:
+        condition: service_completed_successfully
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/certs:/mosquitto/certs:ro
+      - mqttdata:/mosquitto/data
+    healthcheck:
+      test: ["CMD", "sh", "-c", "nc -z localhost 8883"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  postgres:
+    image: postgres:16
+    container_name: ps-postgres
+    environment:
+      POSTGRES_DB: supervision
+      POSTGRES_USER: supervision
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supervision -d supervision"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Kafka en mode KRaft (sans ZooKeeper), un seul nœud : broker + contrôleur.
+  # Deux écoutes : INTERNE pour les conteneurs (kafka:29092), EXTERNE pour le mode dev (localhost:9092).
+  # Les événements du topic « parc » sont conservés dans le volume kafkadata (vidé par docker compose down -v).
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: ps-kafka
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    environment:
+      # Identifiant fixe : il est écrit dans le volume au premier démarrage et doit rester le même ensuite.
+      CLUSTER_ID: 5L6g3nShT-eMCtK--X86sw
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNE://:29092,EXTERNE://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNE://kafka:29092,EXTERNE://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNE:PLAINTEXT,EXTERNE:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNE
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 15s
+
+  # Analyse de qualité du code (SonarQube Community) : PROFIL « qualite », donc absent de `docker compose up`.
+  #   docker compose --profile qualite up -d sonarqube      puis      infra/qualite/analyser.sh
+  # (arrêt : docker compose --profile qualite stop sonarqube ; voir docs/integration-continue.md). http://localhost:9000
+  # Données dans des volumes dédiés ; ne jamais utiliser `down -v` (il supprimerait aussi la base, Kafka et Keycloak).
+  sonarqube:
+    profiles: ["qualite"]
+    image: sonarqube:10.7.0-community
+    container_name: ps-sonarqube
+    environment:
+      # Docker Desktop ne règle pas vm.max_map_count : sans cela, Elasticsearch refuse de démarrer.
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - sonar_data:/opt/sonarqube/data
+      - sonar_extensions:/opt/sonarqube/extensions
+      - sonar_logs:/opt/sonarqube/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  # Interface web d'exploration de Kafka (topics, messages, groupes de consommateurs) : http://localhost:8090
+  # Outil de développement, sans authentification.
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.2.0
+    container_name: ps-kafka-ui
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: porteurs
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    ports:
+      - "8090:8080"
+
+  # Identité et rôles (BF1). Le realm « tukhnanutha » (rôles, clients, comptes de démo) est importé au premier
+  # démarrage depuis infra/keycloak/realm-tukhnanutha.json, puis conservé dans le volume keycloakdata
+  # (docker compose down -v pour repartir du fichier). Console d'administration : http://localhost:8180
+  # (identifiants : KEYCLOAK_ADMIN et KEYCLOAK_ADMIN_PASSWORD de .env).
+  keycloak:
+    image: quay.io/keycloak/keycloak:25.0.6
+    container_name: ps-keycloak
+    command: start-dev --import-realm
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Mot de passe administrateur Keycloak requis (.env)}
+      # URL publique fixe : même émetteur dans les jetons, que Keycloak soit appelé par le navigateur
+      # (localhost:8180) ou par les services (keycloak:8080)
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      SIMULATEUR_CLIENT_SECRET: ${SIMULATEUR_CLIENT_SECRET:?Secret Keycloak simulateur requis}
+      GESTION_UTILISATEURS_CLIENT_SECRET: ${GESTION_UTILISATEURS_CLIENT_SECRET:?Secret Keycloak gestion-utilisateurs requis}
+      INCIDENTS_CLIENT_SECRET: ${INCIDENTS_CLIENT_SECRET:?Secret Keycloak incident-service requis}
+      CAMPAGNES_CLIENT_SECRET: ${CAMPAGNES_CLIENT_SECRET:?Secret Keycloak campagne-service requis}
+    volumes:
+      - ./keycloak/realm-tukhnanutha.json:/opt/keycloak/data/import/realm-tukhnanutha.json:ro
+      # volume sur /opt/keycloak/data (existe dans l'image, appartient à l'utilisateur keycloak) : base H2 conservée
+      - keycloakdata:/opt/keycloak/data
+    ports:
+      - "8180:8080"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/localhost/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q UP <&3
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # Point d'entrée unique de l'API et du WebSocket : valide le jeton Keycloak puis route vers les services.
+  gateway:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: gateway/Dockerfile
+    container_name: ps-gateway
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      SERVICES_PARC_URL: http://parc-service:8083
+      SERVICES_TELEMETRIE_URL: http://telemetry-service:8081
+      SERVICES_ALERTES_URL: http://alert-service:8082
+      SERVICES_UTILISATEURS_URL: http://user-service:8084
+      SERVICES_COMMANDES_URL: http://commande-service:8085
+      SERVICES_INTERVENTIONS_URL: http://intervention-service:8086
+      SERVICES_RAPPORTS_URL: http://reporting-service:8087
+      SERVICES_IA_URL: http://ia-service:8088
+      SERVICES_INCIDENTS_URL: http://incident-service:8089
+      SERVICES_CAMPAGNES_URL: http://campagne-service:8091
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+    ports:
+      - "8080:8080"
+
+  # Gestion des comptes (ADMIN) par l'API d'administration de Keycloak, avec le compte de service
+  # « gestion-utilisateurs » (droits limités aux utilisateurs). Joignable seulement via la gateway.
+  user-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: user-service/Dockerfile
+    container_name: ps-utilisateurs
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      ANNUAIRE_URL: http://keycloak:8080
+      ANNUAIRE_CLIENT_SECRET: ${GESTION_UTILISATEURS_CLIENT_SECRET:?Secret Keycloak gestion-utilisateurs requis}
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  # Commandes à distance (BF6) : MQTT porteurs/{code}/commandes, accusés sur porteurs/{code}/commandes/ack,
+  # historique dans le schéma « commandes », topic Kafka « commandes ». Joignable seulement via la gateway.
+  commande-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: commande-service/Dockerfile
+    container_name: ps-commandes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    volumes:
+      - ./mosquitto/certs/ca.crt:/certs/ca.crt:ro
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MQTT_BROKER_URL: ssl://mosquitto:8883
+      MQTT_CA_FICHIER: /certs/ca.crt
+      MQTT_UTILISATEUR: commande-service
+      MQTT_MOT_DE_PASSE: ${MQTT_COMMANDES_MOT_DE_PASSE:?Secret MQTT requis}
+      # état courant des Porteurs (type, statut) : lu sur le service Télémétrie avec le jeton de l'utilisateur
+      COMMANDES_TELEMETRIE_URL: http://telemetry-service:8081
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  # Interventions des techniciens (BF7) : schéma « interventions », topic Kafka « interventions » (lu par le service
+  # Alertes et le simulateur). Vérifie technicien, alerte et commande liées auprès des services concernés.
+  intervention-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: intervention-service/Dockerfile
+    container_name: ps-interventions
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      INTERVENTIONS_PARC_URL: http://parc-service:8083
+      INTERVENTIONS_UTILISATEURS_URL: http://user-service:8084
+      INTERVENTIONS_ALERTES_URL: http://alert-service:8082
+      INTERVENTIONS_COMMANDES_URL: http://commande-service:8085
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  # Incidents, SLA et escalade (BF11) : regroupe les alertes d'un Porteur en incidents (topics alertes et interventions),
+  # calcule les délais SLA en temps réel et publie sur le topic « incidents » (schéma « incidents », migrations Flyway).
+  incident-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: incident-service/Dockerfile
+    container_name: ps-incidents
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # adresses e-mail des destinataires d'escalade : point interne du service Utilisateurs, avec le compte de service
+      # « incident-service » (client_credentials) ; le secret vient de .env
+      INCIDENTS_UTILISATEURS_URL: http://user-service:8084
+      INCIDENTS_KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/token
+      INCIDENTS_CLIENT_SECRET: ${INCIDENTS_CLIENT_SECRET:?Secret Keycloak incident-service requis}
+      # e-mails d'escalade : Mailpit (démonstration) ; pour un vrai SMTP, définir MAIL_HOST, MAIL_PORT,
+      # MAIL_UTILISATEUR, MAIL_MOT_DE_PASSE (+ MAIL_AUTH, MAIL_STARTTLS) dans .env
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_UTILISATEUR: ${MAIL_UTILISATEUR:-}
+      MAIL_MOT_DE_PASSE: ${MAIL_MOT_DE_PASSE:-}
+      MAIL_AUTH: ${MAIL_AUTH:-false}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-false}
+      INCIDENTS_EXPEDITEUR: ${INCIDENTS_EXPEDITEUR:-supervision@tukhnanutha.tn}
+      # durée avant clôture automatique d'un incident résolu (24 h par défaut ; raccourcie pour une démonstration)
+      INCIDENTS_DELAI_CLOTURE: ${INCIDENTS_DELAI_CLOTURE:-PT24H}
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  # Campagnes d'affichage TPUB (BF12) : annonceurs, campagnes, visuels (volume « campagnesdata »), schéma « campagnes »
+  # migré par Flyway. Joignable seulement via la gateway.
+  campagne-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: campagne-service/Dockerfile
+    container_name: ps-campagnes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      commande-service:
+        condition: service_started
+    volumes:
+      - campagnesdata:/donnees/visuels
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CAMPAGNES_DOSSIER_VISUELS: /donnees/visuels
+      # changement de contenu des écrans : service Commandes, avec le compte de service « campagne-service »
+      CAMPAGNES_COMMANDES_URL: http://commande-service:8085
+      CAMPAGNES_KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/token
+      CAMPAGNES_CLIENT_SECRET: ${CAMPAGNES_CLIENT_SECRET:?Secret Keycloak campagne-service requis (.env)}
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  # Boîte de réception de démonstration des e-mails d'escalade (BF11) : aucun e-mail ne quitte la machine.
+  # Interface web sur http://localhost:8025 (liée à 127.0.0.1) ; le SMTP (1025) reste interne au réseau Docker.
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    container_name: ps-mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  # Rapports et tableau de bord de la Direction (BF10) : consomme les topics parc, mesures, statuts, alertes,
+  # commandes et interventions, et tient ses propres agrégats (schéma « rapports ») ; exports PDF et Excel.
+  reporting-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: reporting-service/Dockerfile
+    container_name: ps-rapports
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      IA_VALIDITE_PREDICTION_S: ${IA_VALIDITE_PREDICTION_S:-60}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  # IA prédictive (BF8), en Python (FastAPI, scikit-learn) : lit les topics parc, mesures, pannes (simulateur) et
+  # alertes, publie sur « predictions » (alertes préventives, rapports). Entraînements dans le schéma « ia ».
+  ia-service:
+    build:
+      context: ../backend/ia-service
+      # documentation du dépôt, copiée dans l'image comme corpus de l'assistant (COPY --from=docs)
+      additional_contexts:
+        docs: ../docs
+    container_name: ps-ia
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      IA_BASE_URL: postgresql+psycopg2://supervision:${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}@postgres:5432/supervision
+      IA_VALIDITE_PREDICTION_S: ${IA_VALIDITE_PREDICTION_S:-60}
+      IA_SEUIL_RISQUE: ${IA_SEUIL_RISQUE:-70}
+      IA_SEUIL_AUTONOMIE_H: ${IA_SEUIL_AUTONOMIE_H:-3}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # assistant documentaire : sans clé, réponses en extraits seulement ; la clé ne va qu'à ia-service
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODELE: ${GEMINI_MODELE:-gemini-2.5-flash}
+      IA_ASSISTANT_PANNE_EXTERNE: ${IA_ASSISTANT_PANNE_EXTERNE:-false}
+      # réentraînement périodique (minutes) ; aussi à la demande depuis la page « IA » (ADMIN)
+      IA_PERIODE_ENTRAINEMENT_MIN: ${IA_PERIODE_ENTRAINEMENT_MIN:-30}
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  parc-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: parc-service/Dockerfile
+    container_name: ps-parc
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ./mosquitto/certs/ca.crt:/certs/ca.crt:ro
+    environment:
+      MQTT_BROKER_URL: ssl://mosquitto:8883
+      MQTT_CA_FICHIER: /certs/ca.crt
+      MQTT_PARC_MOT_DE_PASSE: ${MQTT_PARC_MOT_DE_PASSE:?Secret MQTT parc requis}
+      MQTT_CLE_CHIFFREMENT: ${MQTT_CLE_CHIFFREMENT:?Clé AES MQTT requise}
+      # rotation : nouvelle clé dans MQTT_CLE_CHIFFREMENT, nouvelle version ici, anciennes clés "1:base64,..." (docs/mqtt.md)
+      MQTT_CLE_VERSION: ${MQTT_CLE_VERSION:-1}
+      MQTT_CLES_ANTERIEURES: ${MQTT_CLES_ANTERIEURES:-}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  alert-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: alert-service/Dockerfile
+    container_name: ps-alertes
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      IA_VALIDITE_PREDICTION_S: ${IA_VALIDITE_PREDICTION_S:-60}
+      IA_SEUIL_RISQUE: ${IA_SEUIL_RISQUE:-70}
+      IA_SEUIL_AUTONOMIE_H: ${IA_SEUIL_AUTONOMIE_H:-3}
+      IA_SILENCE_MIN: ${IA_SILENCE_MIN:-5}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  telemetry-service:
+    build:
+      # contexte backend/ : pom parent multi-modules
+      context: ../backend
+      dockerfile: telemetry-service/Dockerfile
+    container_name: ps-telemetry
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ./mosquitto/certs/ca.crt:/certs/ca.crt:ro
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/supervision
+      SPRING_DATASOURCE_USERNAME: supervision
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Mot de passe PostgreSQL requis (.env)}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      MQTT_BROKER_URL: ssl://mosquitto:8883
+      MQTT_CA_FICHIER: /certs/ca.crt
+      MQTT_UTILISATEUR: telemetry-service
+      MQTT_MOT_DE_PASSE: ${MQTT_TELEMETRIE_MOT_DE_PASSE:?Secret MQTT requis}
+      # clés Keycloak lues sur le réseau interne ; l'émetteur attendu reste http://localhost:8180/realms/tukhnanutha
+      SECURITE_JWK_SET_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/certs
+
+  simulator:
+    build: ../simulator
+    container_name: ps-simulator
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      parc-service:
+        condition: service_started
+      keycloak:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ./mosquitto/certs/ca.crt:/certs/ca.crt:ro
+    environment:
+      MQTT_BROKER_URL: ssl://mosquitto:8883
+      MQTT_CA_FICHIER: /certs/ca.crt
+      MQTT_UTILISATEUR: simulateur
+      MQTT_MOT_DE_PASSE: ${MQTT_SIMULATEUR_MOT_DE_PASSE:?Secret MQTT requis}
+      # fin des interventions (topic « interventions ») : réparation des Porteurs sur site
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PARC_URL: http://parc-service:8083
+      # compte de service Keycloak du simulateur (client_credentials) pour appeler le service Parc
+      SECURITE_TOKEN_URI: http://keycloak:8080/realms/tukhnanutha/protocol/openid-connect/token
+      SECURITE_CLIENT_SECRET: ${SIMULATEUR_CLIENT_SECRET:?Secret Keycloak simulateur requis}
+      # taille du jeu de données initial, créé seulement si le parc est vide
+      SIMULATEUR_NOMBRE_PORTEURS: 24
+      # 288 = une journée simulée en 5 minutes ; surchargeable : SIMULATEUR_ACCELERATION=60 docker compose up
+      SIMULATEUR_ACCELERATION: ${SIMULATEUR_ACCELERATION:-288}
+      # probabilité qu'un Porteur sain tombe en panne à chaque envoi ; 0 pour une démo sans panne aléatoire
+      SIMULATEUR_PROBABILITE_PANNE: ${SIMULATEUR_PROBABILITE_PANNE:-0.0005}
+      # false : aucune panne aléatoire (démonstration)
+      SIMULATEUR_PANNES_ALEATOIRES: ${SIMULATEUR_PANNES_ALEATOIRES:-true}
+      # part des commandes à distance qui échouent au hasard (statut ECHOUEE) ; 0 pour une démo sans échec
+      SIMULATEUR_PROBABILITE_ECHEC_COMMANDE: ${SIMULATEUR_PROBABILITE_ECHEC_COMMANDE:-0.05}
+
+  # Supervision technique : Prometheus collecte /actuator/prometheus (port de gestion interne de chaque service Spring)
+  # et /metrics (ia-service) ; Grafana affiche 3 tableaux de bord provisionnés (infra/grafana). Prometheus n'est pas
+  # publié ; Grafana : http://localhost:3000, compte « admin », mot de passe GRAFANA_ADMIN_PASSWORD (.env), accès anonyme refusé.
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: ps-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: ps-grafana
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Mot de passe Grafana requis (.env)}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "3000:3000"
+
+  frontend:
+    build:
+      context: ../frontend
+      # configuration nginx rangée dans infra/nginx (COPY --from=nginx dans frontend/Dockerfile)
+      additional_contexts:
+        nginx: ./nginx
+    container_name: ps-frontend
+    depends_on:
+      - gateway
+      - keycloak
+    ports:
+      - "4200:80"
+
+volumes:
+  mqttdata:
+  pgdata:
+  kafkadata:
+  keycloakdata:
+  # visuels des campagnes d'affichage (BF12) : à sauvegarder avec la base
+  campagnesdata:
+  # supervision technique : séries Prometheus (7 jours) et base Grafana
+  prometheusdata:
+  grafanadata:
+  # SonarQube (profil « qualite »)
+  sonar_data:
+  sonar_extensions:
+  sonar_logs:

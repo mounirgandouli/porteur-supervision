@@ -1,0 +1,82 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: commande-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/supervision
+    username: supervision
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    # Version 1 : schéma généré par Hibernate. Prévu : migrations Flyway.
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        # Historique des commandes dans son propre schéma de la base partagée.
+        default_schema: commandes
+        hbm2ddl:
+          create_namespaces: true
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      properties:
+        max.block.ms: 5000
+
+commandes:
+  # Une commande ENVOYEE sans accusé du Porteur passe EXPIREE après ce délai.
+  delai-accuse: 30s
+  # Une commande ACCUSEE sans résultat (EXECUTEE / ECHOUEE) passe EXPIREE après ce délai.
+  delai-execution: 2m
+  verification-expiration-ms: 5000
+  # État courant du Porteur (type, statut, statut parc) : lu sur le service Télémétrie avec le jeton de l'utilisateur.
+  telemetrie-url: http://localhost:8081
+  kafka:
+    enabled: true
+    topic: commandes
+  # API REST et WebSocket : frontend en dev (ng serve) ou derrière nginx
+  origines-autorisees:
+    - http://localhost:*
+    - http://127.0.0.1:*
+
+mqtt:
+  utilisateur: ${MQTT_UTILISATEUR:commande-service}
+  mot-de-passe: ${MQTT_MOT_DE_PASSE:}
+  enabled: true
+  broker-url: ${MQTT_BROKER_URL:ssl://localhost:8883}
+  # CA du projet (infra/mosquitto/generer-certificats.py) ; vide = autorités du JDK
+  ca-fichier: ${MQTT_CA_FICHIER:../../infra/mosquitto/certs/ca.crt}
+  client-id: commande-service
+  # {code} remplacé par le code du Porteur
+  topic-commandes: porteurs/{code}/commandes
+  topic-accuses: porteurs/+/commandes/ack
+  qos: 1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9085}
+  metrics:
+    tags:
+      application: commande-service
+
+# Jetons Keycloak (BF1). Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI) ;
+# l'émetteur reste l'URL publique, celle que voit le navigateur.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+# Documentation OpenAPI (BNF5) : JSON seulement (GET /v3/api-docs, ADMIN), pas d'interface Swagger.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    path: /v3/api-docs

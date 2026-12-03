@@ -1,0 +1,180 @@
+<header class="barre">
+  <div>
+    <h1>Utilisateurs</h1>
+    <p class="sous-titre">Comptes Keycloak du realm tukhnanutha. Pas de suppression : un compte se désactive.</p>
+  </div>
+  <button type="button" class="bouton principal" (click)="ouvrirCreation()" [disabled]="creationOuverte()">
+    + Nouveau compte
+  </button>
+</header>
+
+@if (erreur(); as e) {
+  <div class="bandeau erreur" role="alert">{{ e }}</div>
+}
+@if (succes(); as s) {
+  <div class="bandeau succes" role="status">{{ s }}</div>
+}
+
+@if (motDePasse(); as m) {
+  <section class="mot-de-passe" role="alertdialog" aria-label="Mot de passe temporaire">
+    <p>
+      Mot de passe temporaire de <strong>{{ m.utilisateur.identifiant }}</strong> :
+      <code class="secret">{{ m.motDePasseTemporaire }}</code>
+    </p>
+    <p class="discret">À transmettre à l'utilisateur : il ne sera plus affiché. Keycloak lui demandera d'en choisir un
+      nouveau à sa première connexion.</p>
+    <div class="actions">
+      <button type="button" class="bouton" (click)="copierMotDePasse()">{{ copie() ? 'Copié' : 'Copier' }}</button>
+      <button type="button" class="bouton principal" (click)="fermerMotDePasse()">J'ai transmis le mot de passe</button>
+    </div>
+  </section>
+}
+
+@if (creationOuverte()) {
+  <section class="panneau creation" aria-label="Nouveau compte">
+    <h2>Nouveau compte</h2>
+    <form [formGroup]="formCreation" (ngSubmit)="creer()" novalidate>
+      <div class="grille-form">
+        <label>Identifiant
+          <input formControlName="identifiant" autocomplete="off" placeholder="ex. resp.axgen" />
+          @if (formCreation.controls.identifiant.invalid && formCreation.controls.identifiant.touched) {
+            <span class="aide-erreur">3 à 50 caractères : lettres sans accent, chiffres, point, tiret, souligné.</span>
+          }
+        </label>
+        <label>Prénom
+          <input formControlName="prenom" autocomplete="off" />
+          @if (formCreation.controls.prenom.invalid && formCreation.controls.prenom.touched) {
+            <span class="aide-erreur">Le prénom est obligatoire.</span>
+          }
+        </label>
+        <label>Nom
+          <input formControlName="nom" autocomplete="off" />
+          @if (formCreation.controls.nom.invalid && formCreation.controls.nom.touched) {
+            <span class="aide-erreur">Le nom est obligatoire.</span>
+          }
+        </label>
+        <label>Email
+          <input type="email" formControlName="email" autocomplete="off" />
+          @if (formCreation.controls.email.invalid && formCreation.controls.email.touched) {
+            <span class="aide-erreur">Email valide obligatoire.</span>
+          }
+        </label>
+        <label>Rôle
+          <select formControlName="role">
+            @for (r of roles; track r) {
+              <option [value]="r">{{ libellesRole[r] }}</option>
+            }
+          </select>
+        </label>
+        @if (formCreation.controls.role.value === 'RESPONSABLE_FILIALE') {
+          <label>Filiale
+            <select formControlName="filiale">
+              <option [ngValue]="null">— choisir —</option>
+              @for (f of filiales; track f) {
+                <option [ngValue]="f">{{ f }}</option>
+              }
+            </select>
+            @if (filialeManquante(formCreation.controls.role.value, formCreation.controls.filiale.value)
+                 && formCreation.controls.filiale.touched) {
+              <span class="aide-erreur">Un responsable doit avoir une filiale.</span>
+            }
+          </label>
+        }
+      </div>
+      <p class="note">Un mot de passe temporaire est généré et affiché une seule fois, à changer à la première connexion.</p>
+      <div class="actions">
+        <button type="submit" class="bouton principal" [disabled]="enCours()">Créer le compte</button>
+        <button type="button" class="bouton" (click)="creationOuverte.set(false)">Annuler</button>
+      </div>
+    </form>
+  </section>
+}
+
+<section class="panneau">
+  <div class="tableau-conteneur">
+    <table>
+      <thead>
+        <tr>
+          <th>Identifiant</th>
+          <th>Nom</th>
+          <th>Rôle</th>
+          <th>Statut</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (u of comptes(); track u.id) {
+          <tr [class.inactif]="!u.actif">
+            <td>
+              <span class="code">{{ u.identifiant }}</span>
+              @if (estMoi(u)) {
+                <span class="moi">vous</span>
+              }
+            </td>
+            <td>
+              <span>{{ u.prenom }} {{ u.nom }}</span>
+              <span class="discret">{{ u.email }}</span>
+            </td>
+            <td>
+              @if (edition()?.id === u.id) {
+                <div class="edition">
+                  <select [attr.aria-label]="'Rôle de ' + u.identifiant"
+                          (change)="changerEdition({ role: $any($event.target).value })">
+                    @for (r of roles; track r) {
+                      <option [value]="r" [selected]="r === edition()!.role">{{ libellesRole[r] }}</option>
+                    }
+                  </select>
+                  @if (edition()!.role === 'RESPONSABLE_FILIALE') {
+                    <select [attr.aria-label]="'Filiale de ' + u.identifiant"
+                            (change)="changerEdition({ filiale: $any($event.target).value || null })">
+                      <option value="" [selected]="!edition()!.filiale">— filiale —</option>
+                      @for (f of filiales; track f) {
+                        <option [value]="f" [selected]="f === edition()!.filiale">{{ f }}</option>
+                      }
+                    </select>
+                  }
+                </div>
+              } @else {
+                {{ u.role ? libellesRole[u.role] : 'Aucun rôle' }}{{ u.filiale ? ' · ' + u.filiale : '' }}
+              }
+            </td>
+            <td>
+              <span class="statut" [class.actif]="u.actif">{{ u.actif ? 'Actif' : 'Désactivé' }}</span>
+            </td>
+            <td class="actions-ligne">
+              @if (edition()?.id === u.id) {
+                <button type="button" class="bouton principal" (click)="enregistrerRole()"
+                        [disabled]="enCours() || filialeManquante(edition()!.role, edition()!.filiale)">Enregistrer</button>
+                <button type="button" class="bouton" (click)="edition.set(null)">Annuler</button>
+              } @else if (confirmation()?.id === u.id) {
+                <span class="question">
+                  @switch (confirmation()!.action) {
+                    @case ('desactiver') { Désactiver {{ u.identifiant }} ? }
+                    @case ('reactiver') { Réactiver {{ u.identifiant }} ? }
+                    @case ('motDePasse') { Remplacer son mot de passe par un mot de passe temporaire ? }
+                  }
+                </span>
+                <button type="button" class="bouton danger" (click)="confirmer(u)" [disabled]="enCours()">Confirmer</button>
+                <button type="button" class="bouton" (click)="confirmation.set(null)">Annuler</button>
+              } @else {
+                <button type="button" class="bouton" (click)="modifier(u)" [disabled]="estMoi(u)"
+                        [title]="estMoi(u) ? 'Vous ne pouvez pas changer votre propre rôle' : ''">Rôle</button>
+                <button type="button" class="bouton" (click)="demander(u, 'motDePasse')">Mot de passe</button>
+                @if (u.actif) {
+                  <button type="button" class="bouton danger-texte" (click)="demander(u, 'desactiver')"
+                          [disabled]="estMoi(u)" [title]="estMoi(u) ? 'Vous ne pouvez pas désactiver votre propre compte' : ''">
+                    Désactiver
+                  </button>
+                } @else {
+                  <button type="button" class="bouton" (click)="demander(u, 'reactiver')">Réactiver</button>
+                }
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5" class="vide">{{ charge() ? 'Aucun compte.' : 'Chargement…' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>

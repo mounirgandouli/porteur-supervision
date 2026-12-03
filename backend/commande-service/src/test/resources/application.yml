@@ -1,0 +1,42 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:commandes;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS COMMANDES
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: commandes
+        hbm2ddl:
+          create_namespaces: true
+
+commandes:
+  delai-accuse: 30s
+  delai-execution: 2m
+  # les tests appellent expirer() eux-mêmes
+  verification-expiration-ms: 3600000
+  telemetrie-url: http://localhost:1
+  kafka:
+    # pas de broker : PublicateurCommandesMemoire capture les publications
+    enabled: false
+    topic: commandes
+  origines-autorisees:
+    - http://localhost:*
+
+mqtt:
+  # pas de broker : EnvoiCommandesMemoire remplace l'envoi, les tests appellent recevoirAccuse()
+  enabled: false
+  broker-url: tcp://localhost:1
+  client-id: test
+  topic-commandes: porteurs/{code}/commandes
+  topic-accuses: porteurs/+/commandes/ack
+  qos: 1
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api

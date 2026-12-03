@@ -1,0 +1,207 @@
+<div class="barre">
+  <div>
+    <h1>{{ espace()?.titre ?? 'Mon espace' }}</h1>
+    <p class="discret">
+      {{ espace()?.filiale }}
+      @if (espace(); as e) { · {{ e.periode }} · mis à jour à {{ e.genereLe | date: 'HH:mm' }} }
+    </p>
+  </div>
+  <div class="actions">
+    @if (choixFiliale) {
+      <label class="champ">
+        Filiale
+        <select [value]="filiale()" (change)="changerFiliale($any($event.target).value)">
+          @for (f of filiales; track f) {
+            <option [value]="f">{{ f }} · {{ titresFiliales[f] }}</option>
+          }
+        </select>
+      </label>
+    }
+    <div class="periodes" role="group" aria-label="Période">
+      @for (p of periodes; track p) {
+        <button type="button" [class.actif]="periode() === p" [attr.aria-pressed]="periode() === p"
+                (click)="changerPeriode(p)">{{ libellesPeriode[p] }}</button>
+      }
+    </div>
+    <div class="rapport" role="group" aria-label="Rapport">
+      <span class="discret">Rapport</span>
+      <button type="button" (click)="exporter('pdf')" [disabled]="exportEnCours() !== null">
+        {{ exportEnCours() === 'pdf' ? 'Génération…' : 'PDF' }}
+      </button>
+      <button type="button" (click)="exporter('xlsx')" [disabled]="exportEnCours() !== null">
+        {{ exportEnCours() === 'xlsx' ? 'Génération…' : 'Excel' }}
+      </button>
+      <a routerLink="/mes-rapports" [queryParams]="choixFiliale ? { filiale: filiale() } : {}">Historique</a>
+    </div>
+  </div>
+</div>
+
+@if (message(); as m) {
+  <p class="message" role="status">{{ m }}</p>
+}
+@if (erreur(); as e) {
+  <p class="erreur" role="alert">{{ e }}</p>
+}
+
+@if (espace(); as e) {
+  <section class="synthese carte-bloc" aria-label="En bref">
+    @for (phrase of e.synthese; track $index) {
+      <p>{{ phrase }}</p>
+    }
+    <p class="recommandation"><strong>Ce que nous vous conseillons :</strong> {{ e.recommandation }}</p>
+  </section>
+
+  <section class="chiffres" aria-label="Chiffres clés">
+    @for (c of e.chiffres; track c.cle) {
+      <article class="chiffre carte-bloc" [title]="c.explication">
+        <h3>{{ c.libelle }}</h3>
+        <p class="valeur">
+          {{ c.texte }}
+          @if (fleche(c); as f) {
+            <span class="tendance" [class]="'tendance ' + appreciation(c)"
+                  [attr.aria-label]="c.tendance === 'HAUSSE' ? 'en hausse' : c.tendance === 'BAISSE' ? 'en baisse' : 'stable'">{{ f }}</span>
+          }
+        </p>
+        @if (precedent(c); as p) {
+          <p class="discret">{{ p }}</p>
+        }
+        @if (c.objectifTexte) {
+          <p class="objectif" [class.atteint]="c.atteint === true" [class.manque]="c.atteint === false">
+            Objectif : {{ c.objectifTexte }} {{ c.atteint === true ? '✓' : c.atteint === false ? '✗' : '' }}
+          </p>
+        }
+        <p class="explication">{{ c.explication }}</p>
+      </article>
+    }
+  </section>
+
+  <section class="grille">
+    <div class="carte-bloc carte">
+      <h2>Carte</h2>
+      <div class="legende">
+        @for (etat of etats; track etat) {
+          <span><span class="pastille" [style.background]="couleursEtat[etat]"></span>{{ libellesEtat[etat] }}</span>
+        }
+      </div>
+      <app-carte [points]="points()" [selection]="selection()" (selectionner)="voirPorteur($event)" />
+    </div>
+
+    <div class="carte-bloc porteurs">
+      <h2>Vos Porteurs <span class="discret">({{ e.porteurs.lignes.length }})</span></h2>
+      <div class="tableau-conteneur">
+        <table>
+          <thead>
+            <tr>
+              <th>Porteur</th>
+              <th>Ville</th>
+              @for (col of e.porteurs.colonnes; track col.cle) {
+                <th>{{ col.libelle }}</th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of e.porteurs.lignes; track l.code) {
+              <tr [id]="'porteur-' + l.code" [class.choisi]="selection() === l.code" (click)="selection.set(l.code)">
+                <td><span class="pastille" [style.background]="couleursEtat[l.etat]" [title]="libellesEtat[l.etat]"></span>{{ l.code }}</td>
+                <td>{{ l.ville }}</td>
+                @for (col of e.porteurs.colonnes; track col.cle) {
+                  <td>{{ l.valeurs[col.cle] || '—' }}</td>
+                }
+              </tr>
+            } @empty {
+              <tr><td [attr.colspan]="e.porteurs.colonnes.length + 2" class="discret">Aucun Porteur en service.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="grille">
+    @if (avecAlertes()) {
+      <div class="carte-bloc" id="alertes">
+        <app-panneau-alertes (porteur)="voirPorteur($event)" />
+      </div>
+    }
+    <div class="carte-bloc">
+      <h2>Interventions qui vous concernent</h2>
+      @if (interventionsAffichees().length === 0) {
+        <p class="discret">Aucune intervention.</p>
+      } @else {
+        <table>
+          <thead><tr><th>N°</th><th>Porteur</th><th>Objet</th><th>État</th><th>Technicien</th></tr></thead>
+          <tbody>
+            @for (i of interventionsAffichees(); track i.id) {
+              <tr>
+                <td>#{{ i.id }}</td>
+                <td>{{ i.porteurCode }}</td>
+                <td>{{ i.titre }}</td>
+                <td>{{ libellesStatut[i.statut] }}</td>
+                <td>{{ i.technicienNom ?? 'à assigner' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        <a routerLink="/interventions" class="tout">Toutes les interventions</a>
+      }
+    </div>
+  </section>
+
+  <section class="graphiques">
+    @for (g of graphiques(); track g.titre) {
+      <div class="carte-bloc">
+        @if (g.type === 'COURBES') {
+          <app-graphique-courbes [titre]="g.titre" [categories]="g.categories" [series]="g.seriesCouleur" [unite]="g.unite" />
+        } @else {
+          <app-graphique-barres [titre]="g.titre" [categories]="g.categories" [series]="g.seriesCouleur" [unite]="g.unite" />
+        }
+      </div>
+    }
+  </section>
+
+  <section class="carte-bloc">
+    <h2>Incidents de la période <span class="discret">({{ e.incidents.length }})</span></h2>
+    @if (e.incidents.length === 0) {
+      <p class="discret">Aucun incident sur la période.</p>
+    } @else {
+      <div class="tableau-conteneur">
+        <table>
+          <thead><tr><th>Début</th><th>Porteur</th><th>Ville</th><th>Problème</th><th>Gravité</th><th>Durée</th><th>État</th></tr></thead>
+          <tbody>
+            @for (i of e.incidents; track $index) {
+              <tr>
+                <td>{{ i.debut | date: 'dd/MM HH:mm' }}</td>
+                <td>{{ i.code }}</td>
+                <td>{{ i.ville }}</td>
+                <td>{{ i.description }}</td>
+                <td>{{ i.gravite }}</td>
+                <td>{{ i.duree }}</td>
+                <td>{{ i.etat }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  @for (d of e.details; track d.titre) {
+    <details class="carte-bloc detail">
+      <summary>{{ d.titre }}</summary>
+      @if (d.lignes.length === 0) {
+        <p class="discret">Rien à signaler.</p>
+      } @else {
+        <table>
+          <thead><tr>@for (c of d.colonnes; track $index) { <th>{{ c }}</th> }</tr></thead>
+          <tbody>
+            @for (l of d.lignes; track $index) {
+              <tr>@for (v of l; track $index) { <td>{{ v }}</td> }</tr>
+            }
+          </tbody>
+        </table>
+      }
+    </details>
+  }
+} @else if (chargement()) {
+  <p class="discret">Chargement de votre espace…</p>
+}

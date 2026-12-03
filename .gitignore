@@ -1,0 +1,56 @@
+# Java
+target/
+*.class
+
+# Angular
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Python
+__pycache__/
+.pytest_cache/
+
+# Secrets locaux
+.env
+.env.*
+!.env.example
+
+verification-*.log
+output/
+tmp/
+
+infra/mosquitto/certs/
+
+# CI et qualité (fichiers générés, jamais versionnés)
+.env.ci
+.env.local
+*.pem
+*.key
+*.p12
+*.jks
+*.bak
+*.backup
+*.sql.gz
+*.dump
+*.log
+logs/
+coverage/
+htmlcov/
+.coverage
+coverage.xml
+frontend/coverage/
+.scannerwork/
+.sonar/
+**/target/
+infra/qualite/rapports/
+
+# Publication
+
+backend/ia-service/rapport-pytest.xml

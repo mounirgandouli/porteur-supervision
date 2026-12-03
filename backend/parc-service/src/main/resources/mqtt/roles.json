@@ -1,0 +1,110 @@
+{
+  "roles": [
+    {
+      "rolename": "porteur",
+      "acls": [
+        {
+          "acltype": "publishClientSend",
+          "topic": "porteurs/%u/telemetry",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientSend",
+          "topic": "porteurs/%u/commandes/ack",
+          "allow": true
+        },
+        {
+          "acltype": "subscribePattern",
+          "topic": "porteurs/%u/commandes",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientReceive",
+          "topic": "porteurs/%u/commandes",
+          "allow": true
+        }
+      ]
+    },
+    {
+      "rolename": "administration",
+      "acls": [
+        {
+          "acltype": "publishClientSend",
+          "topic": "$CONTROL/dynamic-security/v1",
+          "allow": true
+        },
+        {
+          "acltype": "subscribePattern",
+          "topic": "$CONTROL/dynamic-security/v1/response",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientReceive",
+          "topic": "$CONTROL/dynamic-security/v1/response",
+          "allow": true
+        }
+      ]
+    },
+    {
+      "rolename": "telemetrie",
+      "acls": [
+        {
+          "acltype": "subscribePattern",
+          "topic": "porteurs/+/telemetry",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientReceive",
+          "topic": "porteurs/+/telemetry",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientSend",
+          "topic": "simulateur/pannes",
+          "allow": true
+        }
+      ]
+    },
+    {
+      "rolename": "commandes",
+      "acls": [
+        {
+          "acltype": "publishClientSend",
+          "topic": "porteurs/+/commandes",
+          "allow": true
+        },
+        {
+          "acltype": "subscribePattern",
+          "topic": "porteurs/+/commandes/ack",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientReceive",
+          "topic": "porteurs/+/commandes/ack",
+          "allow": true
+        }
+      ]
+    },
+    {
+      "rolename": "simulateur",
+      "acls": [
+        {
+          "acltype": "subscribePattern",
+          "topic": "simulateur/pannes",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientReceive",
+          "topic": "simulateur/pannes",
+          "allow": true
+        }
+      ]
+    }
+  ],
+  "defaultACLAccess": {
+    "publishClientSend": false,
+    "publishClientReceive": false,
+    "subscribe": false,
+    "unsubscribe": true
+  }
+}

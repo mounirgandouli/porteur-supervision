@@ -1,0 +1,302 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>@page{size:A4;margin:18mm 16mm}body{font-family:Tahoma,"Arial",sans-serif;direction:rtl;text-align:right;line-height:1.65;color:#172033;font-size:11pt}h1{font-size:24pt;color:#123c68;border-bottom:2px solid #4285b4;padding-bottom:8px}h2{font-size:17pt;color:#145a7c;margin-top:26px;page-break-after:avoid}h3{font-size:13pt;color:#176b78;page-break-after:avoid}p,li{unicode-bidi:plaintext}ul{padding-right:24px}code{font-family:Consolas,monospace;direction:ltr;unicode-bidi:isolate;background:#eef2f6;padding:1px 4px;border-radius:3px;font-size:9pt}pre{direction:ltr;text-align:left;white-space:pre-wrap;background:#f2f5f8;padding:12px;border:1px solid #ccd5df;border-radius:5px;font-size:9pt}table{border-collapse:collapse;width:100%;font-size:9pt}td,th{border:1px solid #9aa7b4;padding:6px;text-align:right}th{background:#e5eef5}blockquote{border-right:3px solid #4285b4;margin:12px 0;padding:8px 12px;background:#f4f8fb}</style></head><body>
+<h1>شرح <code>backend/alert-service</code> بالتفصيل</h1>
+<p>**الجزء الأول من شرح المشروع — خدمة التنبيهات**  </p>
+<p>المصدر: قراءة ملفات الخدمة الموجودة في المستودع. الشرح يصف التنفيذ الحالي، وليس اقتراحًا لتغيير الكود.</p>
+<h2>1. وظيفة الخدمة في النظام</h2>
+<p>تستقبل الخدمة أحداث القياس والحالة من Kafka. تطبّق قواعد تنبيه قابلة للإدارة، وتنشئ سجلًا دائمًا لكل تنبيه، وتسمح بتأكيده أو حله أو أرشفته. كل إنشاء أو تغيير يُرسل بعد اعتماد معاملة قاعدة البيانات إلى WebSocket للمستخدمين المخوّلين وإلى Kafka لبقية الخدمات.</p>
+<p>الخدمة لا تتصل مباشرة بالمحاكاة أو MQTT. خدمة التليمترية هي التي تستهلك MQTT وتحول بياناته إلى قياسات وأحداث Kafka. وخدمة التنبيهات تقرأ Kafka.</p>
+<pre>
+telemetry-service --mesures/statuts--&gt; alert-service --alertes--&gt; telemetry/reporting
+parc-service ----------------parc----&gt; alert-service
+intervention-service --interventions-&gt; alert-service
+Angular &lt;------------ REST + STOMP --- alert-service
+</pre>
+<h2>2. المسارات داخل الخدمة</h2>
+<pre>
+alert-service/
+├── Dockerfile
+├── pom.xml
+└── src/
+    ├── main/
+    │   ├── java/tn/tukhnanutha/alertes/
+    │   │   ├── AlertServiceApplication.java
+    │   │   ├── AlertesProperties.java
+    │   │   ├── domaine/       قواعد العمل والحالات
+    │   │   ├── depot/         استعلامات قاعدة البيانات
+    │   │   ├── dto/           أشكال REST وKafka وWebSocket
+    │   │   ├── kafka/         مستهلكو وناشرو Kafka وعقود الرسائل
+    │   │   ├── securite/      JWT والأدوار ونطاق الرؤية
+    │   │   ├── service/       حالات الاستخدام والتنسيق
+    │   │   └── web/           REST وWebSocket وCORS والأخطاء
+    │   └── resources/application.yml
+    └── test/
+        ├── java/              اختبارات المجال والويب والاشتراكات
+        └── resources/application.yml
+</pre>
+<h2>3. شرح التدفق الرئيسي</h2>
+<p>عند وصول رسالة <code>mesures</code> أو <code>statuts</code>، يقرأها <code>AbonneSupervision</code> ويحوّل JSON إلى record مناسب. ينادي <code>AlerteService</code>، الذي يتأكد أولًا أن حالة حامل الجهاز تسمح بالتنبيه، ثم يبني خريطة القيم (<code>Metrique -&gt; valeur</code>). يمررها إلى <code>MoteurRegles</code>. لكل قاعدة نشطة تخص هذا المصدر، تكون النتيجة واحدة من: تحقق الشرط، عودة إلى الطبيعي، أو عدم انطباق القاعدة. عند تحقق القاعدة ينشأ تنبيه واحد نشط لكل زوج (حامل، قاعدة). وعند رجوع القيمة إلى الطبيعي، يُحل التنبيه النشط تلقائيًا.</p>
+<p>التغييرات تُحوّل إلى <code>EvenementAlerte</code> داخل المعاملة. يستقبل <code>DiffusionAlertes</code> الحدث بعد اعتماد المعاملة، ويرسل إشعار STOMP خاصًا بكل مستخدم حسب نطاقه، ثم ينشر الحدث على Kafka. هذا الترتيب يمنع إرسال تحديث عن معاملة تراجعت في قاعدة البيانات.</p>
+<h2>4. تفصيل ملفات Java — ملفًا ملفًا</h2>
+<h3>جذر الحزمة <code>tn.tukhnanutha.alertes</code></h3>
+<p>#### <code>AlertServiceApplication.java</code></p>
+<p>• <code>@SpringBootApplication</code> يفعّل إعداد Spring Boot والمسح التلقائي للمكونات.</p>
+<p>• <code>@ConfigurationPropertiesScan</code> يكتشف records الإعدادات مثل <code>AlertesProperties</code> و<code>SecuriteProperties</code>.</p>
+<p>• <code>main</code> يبدأ التطبيق عبر <code>SpringApplication.run</code>.</p>
+<p>• الـBean <code>horloge()</code> يوفّر <code>Clock.systemUTC()</code>. خدمات المجال تستعمل الساعة المحقونة بدل الوقت الفعلي المباشر، ما يسمح للاختبارات بضبط الزمن.</p>
+<p>• الـBean <code>moteurRegles()</code> ينشئ محرك القواعد المستقل عن Spring.</p>
+<p>#### <code>AlertesProperties.java</code></p>
+<p>Record مربوط بالبادئة <code>alertes</code> في YAML. يحتوي قائمة <code>originesAutorisees</code> لطلبات CORS/WebSocket وسجلًا متداخلًا <code>Kafka</code>. إعداد Kafka يحدد التفعيل وأسماء topics: القياسات، الحالات، سجل الحديقة، التنبيهات والتدخلات. استعمال record يجعل الإعدادات غير قابلة للتغيير بعد بنائها.</p>
+<h3>الحزمة <code>domaine</code> — قلب قواعد التنبيه</h3>
+<p>#### <code>Alerte.java</code></p>
+<p>كيان JPA يمثّل تنبيهًا محفوظًا بجدول <code>alerte</code>.</p>
+<p>• الهوية <code>id</code> يولدها PostgreSQL.</p>
+<p>• <code>porteurCode</code> يحدد الجهاز، و<code>regleId</code> يربطه بالقاعدة.</p>
+<p>• <code>regleNom</code> و<code>metrique</code> و<code>severite</code> تُنسخ إلى التنبيه حتى يبقى السجل مفهومًا بعد تعديل القاعدة أو حذفها.</p>
+<p>• <code>statut</code> يسجل المرحلة الحالية، و<code>message</code> النص المعروض للمستخدم.</p>
+<p>• <code>valeurDeclenchement</code> تحفظ القيمة لحظة الإنشاء؛ <code>derniereValeur</code> و<code>derniereObservationAt</code> تتحدث مع القياسات اللاحقة.</p>
+<p>• أوقات الفتح والتأكيد والحل والإغلاق محفوظة منفصلة.</p>
+<p>• <code>resolutionAutomatique</code> و<code>commentaireResolution</code> يوضحان سبب وكيفية الحل.</p>
+<p>• <code>interventionId</code> يسجل التدخل الفني المرتبط بالمشكلة.</p>
+<p>• الفهارس على <code>(porteur_code, statut)</code> وعلى <code>(statut, ouverte_at)</code> تساعد استعلامات التنبيهات النشطة والحديثة.</p>
+<p>• المنشئ العام ينشئ التنبيه بحالة <code>OUVERTE</code> وينسخ خصائص القاعدة.</p>
+<p>• <code>observer</code> يحدث آخر قراءة من دون إعادة إرسال تنبيه عند استمرار المشكلة.</p>
+<p>• <code>noterIntervention</code> يربط رقم التدخل بالتنبيه.</p>
+<p>• <code>acquitter</code> لا يسمح إلا بالانتقال من <code>OUVERTE</code> إلى <code>ACQUITTEE</code>.</p>
+<p>• <code>resoudre</code> يقبل فقط الحالات النشطة (<code>OUVERTE</code> أو <code>ACQUITTEE</code>) ويحفظ الوقت ونوع الحل والتعليق.</p>
+<p>• <code>cloturer</code> يقبل فقط <code>RESOLUE</code>.</p>
+<p>• <code>changerSeverite</code> يحدث الشدة عندما تعدل القاعدة.</p>
+<p>• getters تستخدمها JPA وDTO. المُنشئ المحمي مخصص لـJPA.</p>
+<p>#### <code>RegleAlerte.java</code></p>
+<p>كيان JPA لقاعدة التنبيه في جدول <code>regle_alerte</code>. القاعدة تتكون من اسم، مقياس، عامل مقارنة، حد، شدة، وراية تفعيل. <code>modifier</code> يضبط كل هذه الحقول ويُستخدم في الإنشاء والتعديل. <code>condition</code> يبني نصًا مفهومًا مثل <code>&lt; 20 %</code>؛ للمقاييس المنطقية لا يعرض حدًا رقميًا. تستخدم enums كسلاسل في قاعدة البيانات، لتكون القيم قابلة للقراءة ولا تعتمد على ترتيب الأرقام.</p>
+<p>#### <code>MoteurRegles.java</code></p>
+<p>المحرك الخالص الذي يقرر نتيجة قاعدة واحدة ولا يعتمد على Spring أو قاعدة البيانات.</p>
+<p>• <code>Resultat</code>: <code>DECLENCHEE</code> عندما يتحقق الشرط؛ <code>NORMALE</code> عندما تكون القيمة موجودة والشرط غير متحقق؛ <code>NON_APPLICABLE</code> إذا كانت القاعدة معطلة أو المقياس غير موجود في هذا النوع من الحدث.</p>
+<p>• <code>evaluer</code> يبحث عن قيمة المقياس ثم يستدعي <code>Operateur.estVerifie</code>.</p>
+<p>• <code>message</code> يبني وصفًا للمشكلة مع القيمة والحد، أو يعيد اسم القاعدة فقط للمقياس المنطقي.</p>
+<p>• <code>valeursMesure</code> يحوّل قياسات البطارية والشبكة والطاقة والحرارة وعدد المستخدمين إلى <code>EnumMap</code>. يضيف <code>ECRAN_ACTIF</code> فقط إذا كان الجهاز يحوي شاشة. النوع D لا يملك شاشة، لذلك لا تنتج قاعدة الشاشة تنبيهًا خاطئًا.</p>
+<p>• <code>valeursStatut</code> يوفّر فقط مقياس <code>HORS_LIGNE</code> للحدث الخاص بتغير الحالة.</p>
+<p>#### <code>Metrique.java</code></p>
+<p>قائمة المقاييس الممكن مراقبتها، ومع كل مقياس الاسم العربي/الفرنسي الظاهر، الوحدة، مصدر البيانات (<code>MESURE</code> أو <code>STATUT</code>) وهل هو منطقي. القيم المنطقية تمثل 1/0. <code>filiales()</code> تربط كل مقياس بفروع الشركة التي يحق لها رؤية تنبيهاته؛ يضاف <code>TPOT</code> إلى كل مجموعة باعتباره فرع التشغيل. <code>formater</code> ينسق الأرقام باستخدام التنسيق الفرنسي والفاصلة العشرية والوحدة.</p>
+<p>المقاييس الحالية: نسبة البطارية، سرعة الإنترنت، الاستهلاك، الحرارة، مستخدمو Wi-Fi، الشاشة الفعالة، والخروج عن الاتصال. مقياس الخروج عن الاتصال يأتي من أحداث الحالة فقط؛ البقية من القياسات.</p>
+<p>#### <code>Operateur.java</code></p>
+<p>عوامل المقارنة: أصغر، أصغر أو يساوي، أكبر، أكبر أو يساوي، يساوي، ولا يساوي. <code>estVerifie</code> ينفذ المقارنة. المساواة الرقمية تستخدم هامش <code>1e-9</code> لتجنب أخطاء تمثيل الكسور العشرية، مثل مقارنة أعداد floating-point مباشرة. <code>symbole</code> يعيد الرمز المستخدم في عرض القاعدة.</p>
+<p>#### <code>StatutAlerte.java</code></p>
+<p>حالات دورة التنبيه: <code>OUVERTE -&gt; ACQUITTEE -&gt; RESOLUE -&gt; CLOTUREE</code>. يمكن حل تنبيه مفتوح مباشرة. المجموعة الثابتة <code>ACTIFS</code> تتضمن فقط المفتوح والمؤكد، وهي أساس منع وجود أكثر من تنبيه نشط للقاعدة والجهاز نفسيهما. <code>estActif</code> يختصر فحص المجموعة.</p>
+<p>#### <code>Severite.java</code></p>
+<p>درجات الشدة <code>MINEURE</code>, <code>MAJEURE</code>, <code>CRITIQUE</code>. ترتيبها معلن من الأقل للأعلى ويُستخدم عند الحاجة إلى ترتيب القيم.</p>
+<p>#### <code>StatutParc.java</code></p>
+<p>يمثل الحالة الإدارية التي تأتي من خدمة الحديقة: مخطط، بالخدمة، صيانة، مسحوب. <code>autoriseLesAlertes</code> يمنع التنبيه عندما يكون الجهاز في الصيانة أو مسحوبًا. الحالة الإدارية تختلف عن الحالة التقنية (متصل/متدهور/غير متصل).</p>
+<p>#### <code>Filiale.java</code></p>
+<p>قيم فروع الشركة المستخدمة في claim <code>filiale</code> داخل JWT. <code>depuis</code> يحول نص claim إلى enum دون حساسية لحالة الأحرف، ويرجع <code>Optional.empty()</code> للقيمة المجهولة بدل رمي خطأ.</p>
+<p>#### <code>PerimetreAlertes.java</code></p>
+<p>Record يحدد المقاييس التي يمكن للمستخدم رؤيتها. <code>TOUT</code> يستخدم <code>null</code> بمعنى لا تقييد؛ <code>AUCUNE</code> مجموعة فارغة. <code>filiale</code> يجمع المقاييس التي تتبع فرعًا بعينه. <code>estComplet</code> و<code>estVide</code> يساعدان الخدمة في اختيار الاستعلام؛ <code>inclut</code> يفحص وصول المستخدم لمقياس تنبيه. كونه مستقلًا عن Spring يسهّل اختبار سياسة الفروع.</p>
+<p>#### <code>OperationRefuseeException.java</code></p>
+<p>استثناء مجال لرفض انتقال غير مسموح، مثل تأكيد تنبيه محلول. لا يعرف HTTP؛ <code>GestionErreurs</code> يحوله إلى HTTP 409.</p>
+<h3>الحزمة <code>depot</code> — الاستعلامات</h3>
+<p>#### <code>AlerteRepository.java</code></p>
+<p>واجهة Spring Data JPA، لا تحتوي تنفيذًا يدويًا؛ Spring يولّد الاستعلامات من أسماء الدوال.</p>
+<p>• البحث حسب الجهاز والحالات النشطة.</p>
+<p>• البحث عن التنبيهات الأقدم من وقت حدث معين، لضمان أن إعادة تشغيل سجل الحديقة لا تحل تنبيهًا أحدث من الحدث التاريخي.</p>
+<p>• البحث حسب رقم القاعدة والحالات.</p>
+<p>• جلب أحدث التنبيهات مع pagination، سواء بكل الحالات أو بحالات مختارة.</p>
+<p>• استعلامات مقيّدة بالمقاييس المرئية للفروع. يطبق التقييد في قاعدة البيانات قبل <code>LIMIT</code> حتى لا تقل النتائج بعد جلب صفحة ثم حذف العناصر غير المرئية.</p>
+<p>#### <code>RegleAlerteRepository.java</code></p>
+<p>واجهة JPA لقواعد التنبيه. <code>findAllByOrderByIdAsc</code> يعرضها بترتيب ثابت؛ <code>findByActiveTrue</code> يعيد القواعد النشطة كي يقيّمها المحرك.</p>
+<h3>الحزمة <code>dto</code> — أشكال البيانات الخارجة والداخلة</h3>
+<p>#### <code>AlerteDto.java</code></p>
+<p>Record يمثل التنبيه عند إرساله عبر REST أو WebSocket أو Kafka. لا يكشف كيان JPA مباشرة. <code>depuis</code> ينسخ الحقول الضرورية من <code>Alerte</code>، بما فيها الحالة، القيم، التوقيت، تعليق الحل ورقم التدخل.</p>
+<p>#### <code>DemandeRegle.java</code></p>
+<p>شكل POST/PUT لقاعدة جديدة أو معدلة. Bean Validation يفرض اسمًا غير فارغ وأقصى طول 100، ويشترط المقياس والعامل والحد والشدة وحالة التفعيل. فشل التحقق يصبح 400 من <code>GestionErreurs</code>.</p>
+<p>#### <code>RegleDto.java</code></p>
+<p>شكل قاعدة التنبيه للقراءة. يتضمن حقول القاعدة و<code>condition</code> النص الجاهز للعرض. <code>depuis</code> يحوله من كيان المجال.</p>
+<p>#### <code>EvenementAlerte.java</code></p>
+<p>غلاف أحداث التنبيه. <code>type</code> إما <code>NOUVELLE</code> عند الإنشاء أو <code>MISE_A_JOUR</code> لأي انتقال لاحق. <code>alerte</code> هو <code>AlerteDto</code>. الدالتان المصنعيتان تمنعان تكرار كتابة قيمة النوع في المستدعين.</p>
+<h3>الحزمة <code>service</code> — تنسيق قواعد العمل</h3>
+<p>#### <code>AlerteService.java</code></p>
+<p>الخدمة المركزية لإدارة التنبيهات. دوال الكتابة عليها <code>@Transactional</code>؛ ودوال القراءة تستخدم <code>readOnly=true</code>.</p>
+<p>• <code>traiterMesure</code>: يتجاهل الجهاز الذي لا يسمح سجل الحديقة بتنبيهه، يبني قيم القياس ثم يبدأ التقييم.</p>
+<p>• <code>traiterStatut</code>: المسار نفسه لتغير الحالة؛ يغذي المحرك بقيمة <code>HORS_LIGNE</code> فقط.</p>
+<p>• <code>appliquerEvenementParc</code>: عند <code>SUPPRESSION</code> يحذف الجهاز من سجل الذاكرة. عند حدث يحمل بطاقة وحالة، يحدث السجل. إذا أصبحت الحالة صيانة أو سحبًا، يحل تلقائيًا التنبيهات التي فتحت قبل توقيت الحدث. شرط الزمن مهم لأن مستهلك Kafka يعيد قراءة الأحداث القديمة عند بدء الخدمة؛ يجب ألا تؤثر صيانة قديمة على تنبيه أنشئ لاحقًا.</p>
+<p>• <code>appliquerIntervention</code>: يهتم فقط بتدخل منتهٍ وله <code>alerteId</code>. يتحقق أن التنبيه ما زال نشطًا وأن الجهاز مطابق، ثم يضع رقم التدخل ويرسل تحديثًا. لا يحل التنبيه فورًا؛ القياس التالي هو الذي يثبت اختفاء المشكلة.</p>
+<p>• <code>evaluer</code>: يحمل التنبيهات النشطة للجهاز ويضعها في خريطة بحسب <code>regleId</code>. ثم يمر على القواعد النشطة. عند <code>DECLENCHEE</code> يحدث القراءة الأخيرة للتنبيه الموجود، أو يحفظ تنبيهًا جديدًا ويرسل حدث <code>NOUVELLE</code>. عند <code>NORMALE</code> يحل التنبيه النشط تلقائيًا مع تعليق يذكر عودة القيمة أو العودة بعد تدخل. عند <code>NON_APPLICABLE</code> لا يغير شيئًا؛ هذا يمنع تطبيق قواعد مصدر الحالة على القياسات والعكس.</p>
+<p>• <code>lister</code>: يقيد الحد بين 1 و500، ويتعامل مع غياب الحالة أو قائمة فارغة على أنها كل الحالات. يختار استعلامًا كاملًا أو محصورًا بالمقاييس حسب <code>PerimetreAlertes</code>، ويرتب النتائج بالأحدث.</p>
+<p>• <code>trouver</code>: يجلب التنبيه، ثم يعيد 404 إذا كان خارج نطاق المستخدم؛ بذلك لا يكشف وجود تنبيه مخفي.</p>
+<p>• <code>acquitter</code>, <code>resoudre</code>, <code>cloturer</code>: تطلب الانتقال من كيان المجال ثم ترسل <code>MISE_A_JOUR</code>. الحل اليدوي يسجل <code>resolutionAutomatique=false</code>؛ وإذا بقي الشرط متحققًا فقد تنشئ القياسات التالية تنبيهًا جديدًا.</p>
+<p>• <code>resoudreAlertesDeLaRegle</code>: يحل كل التنبيهات النشطة المرتبطة بقاعدة عند تعطيلها أو حذفها.</p>
+<p>• <code>changerSeverite</code>: يحدث شدة التنبيهات النشطة ويذيع التحديث فقط عندما تتغير القيمة.</p>
+<p>• <code>resoudreAutomatiquement</code>: يطبق الحل الآلي وتعليقه على مجموعة تنبيهات.</p>
+<p>• <code>diffuserMiseAJour</code>: يحول الكيان إلى DTO وينشر حدثًا داخل Spring.</p>
+<p>• <code>charger</code>: يعيد التنبيه أو يرمي <code>AlerteIntrouvableException</code>.</p>
+<p>#### <code>RegleService.java</code></p>
+<p>تنسيق CRUD للقواعد. <code>lister</code> و<code>trouver</code> للقراءة. <code>creer</code> يقص المسافات حول الاسم ثم يحفظ. <code>modifier</code> يتذكر حالة التفعيل والشدة القديمة، يعدل الكيان، ثم يحل التنبيهات إذا أُلغيت القاعدة أو يحدّث شدة التنبيهات عند تغيرها. تغيير المقياس أو الحد يطبق عند القياس التالي، كما تذكر وثائق الخدمة. <code>supprimer</code> يحل التنبيهات النشطة قبل حذف القاعدة؛ التنبيه يحتفظ باسم القاعدة المنسوخ. <code>charger</code> يرفع استثناء 404 عند غياب القاعدة.</p>
+<p>#### <code>RegistreParc.java</code></p>
+<p>ذاكرة متزامنة (<code>ConcurrentHashMap</code>) لحالة كل جهاز. يعاد بناؤها من topic <code>parc</code> عند بدء التطبيق. <code>enregistrer</code> يحدث الحالة، <code>oublier</code> يحذفها، <code>vider</code> يستخدم لإعادة الضبط في الاختبارات. <code>alertesAutorisees</code> يسمح مؤقتًا بجهاز غير معروف أثناء إعادة تشغيل سجل Kafka؛ خدمة التليمترية سبق وأن رفضت الأجهزة غير المسجلة. عندما تصل حالة صيانة/سحب يمنع سجل التنبيه عنها.</p>
+<p>#### <code>DiffusionAlertes.java</code></p>
+<p>مستمع لأحداث Spring باستخدام <code>@TransactionalEventListener(fallbackExecution=true)</code>. بعد commit، يمر على مستخدمي STOMP المتصلين. يحسب لكل مستخدم نطاق الرؤية من Authentication ويبعث له فقط إذا كان مقياس التنبيه مسموحًا. يستخدم الوجهة <code>/queue/alertes</code> عبر توجيه المستخدم؛ لا يوجد بث عام يكشف تنبيهات الفروع لبعضها. أخطاء WebSocket تسجل كتحذير ولا تمنع إرسال الحدث إلى Kafka. بعد التوزيع الخاص، ينشر كل الأحداث على Kafka لأن خدمة التليمترية تحتاج أيضًا معرفة إغلاق التنبيه.</p>
+<p>#### <code>InitialisationRegles.java</code></p>
+<p><code>ApplicationRunner</code> يعمل عند بدء الخدمة بترتيب 1. إذا كانت قاعدة البيانات خالية، يثبت خمس قواعد افتراضية: بطارية أقل من 20% (MAJEURE)، أقل من 10% (CRITIQUE)، شاشة مطفأة (MAJEURE)، سرعة أقل من 5 Mbps (MINEURE)، والجهاز غير متصل (CRITIQUE). لا يعيد كتابة قواعد المستخدم عند إعادة التشغيل.</p>
+<p>#### <code>ResynchronisationAlertes.java</code></p>
+<p><code>ApplicationRunner</code> بترتيب 2. يعيد نشر كل التنبيهات النشطة المحفوظة كأحداث <code>MISE_A_JOUR</code> على Kafka. هذا يساعد خدمة التليمترية على استعادة حالة التنبيهات بعد إعادة تشغيل أو فقد نسخة محلية. الترتيب 2 يأتي بعد تشغيل إنشاء القواعد الافتراضية.</p>
+<p>#### <code>AlerteIntrouvableException.java</code> و<code>RegleIntrouvableException.java</code></p>
+<p>استثناءان يصفان غياب التنبيه أو القاعدة بواسطة رقمها. لا يحملان منطق HTTP؛ المشترك <code>GestionErreurs</code> يحولهما إلى 404.</p>
+<h3>الحزمة <code>kafka</code> — عقود الرسائل والمستهلكون والناشرون</h3>
+<p>#### <code>MesureRecue.java</code></p>
+<p>Record subset من رسالة <code>mesures</code> القادمة من خدمة التليمترية. يحتوي فقط القيم اللازمة لقواعد التنبيه: رمز الجهاز، النوع، البطارية، الاستهلاك، مستخدمي Wi-Fi، السرعة، الشاشة والحرارة والتوقيت. <code>avecEcran</code> يعيد false للنوع D، وهو حامل بلا شاشة. JSON قد يحوي حقولًا إضافية لا تحتاجها هذه الخدمة.</p>
+<p>#### <code>ChangementStatut.java</code></p>
+<p>Record لحدث <code>statuts</code>: الحالة القديمة والجديدة والأسباب والتوقيت. <code>estHorsLigne</code> يختبر الحالة الجديدة نصيًا. هذا هو مصدر قاعدة الخروج عن الاتصال.</p>
+<p>#### <code>EvenementParc.java</code></p>
+<p>Record subset من حدث سجل الحديقة. <code>Fiche</code> تحوي الرمز والحالة الإدارية فقط؛ الخدمة لا تحتاج بقية بيانات الجهاز. <code>estUneSuppression</code> يتعرف على حدث الحذف الذي لا يحتوي بطاقة الجهاز.</p>
+<p>#### <code>InterventionRecue.java</code></p>
+<p>Subset من حدث خدمة التدخلات: رقم التدخل والجهاز والتنبيه والحالة. <code>estTermineeSurUneAlerte</code> لا يسمح بالتفاعل إلا إذا الحالة <code>TERMINEE</code> وهناك تنبيه مرتبط.</p>
+<p>#### <code>AbonneSupervision.java</code></p>
+<p>مكوّن مشروط بتفعيل <code>alertes.kafka.enabled</code>. يحتوي مستمعين: <code>recevoirMesure</code> لtopic القياسات و<code>recevoirStatut</code> لtopic الحالات. كل واحد يحول النص إلى record بواسطة Jackson ثم يمرره إلى <code>AlerteService</code>. يمسك الاستثناءات ويسجل تحذيرًا كي لا توقف رسالة JSON غير صالحة الاستهلاك كله.</p>
+<p>#### <code>AbonneParc.java</code></p>
+<p>مستهلك topic الحديقة ضمن مجموعة مستقلة <code>alert-service-parc</code>. عند إسناد partition يستدعي <code>seekToBeginning</code>، أي يعيد قراءة سجل الأحداث من بدايته لبناء <code>RegistreParc</code> بعد كل تشغيل. <code>recevoir</code> يحول JSON ويطبّق الحدث على الخدمة؛ الرسائل غير الصالحة تسجل ولا توقف المستهلك.</p>
+<p>#### <code>AbonneInterventions.java</code></p>
+<p>يستهلك topic التدخلات ضمن المجموعة <code>alert-service-interventions</code>. يحول كل JSON إلى <code>InterventionRecue</code> ويمرره للخدمة. الهدف إرفاق التدخل المنتهي بالتنبيه، لا اعتباره دليلًا تلقائيًا على زوال المشكلة. الاستثناءات تسجل كرسالة تحذير.</p>
+<p>#### <code>PublicateurAlertes.java</code></p>
+<p>واجهة تجريد للنشر. تفصل الخدمة عن Kafka الفعلي، وتصرح بأن <code>publier</code> لا يجب أن يرفع استثناءً للمستدعي. يوجد تنفيذ Kafka وبديل سجل للاختبارات أو التعطيل.</p>
+<p>#### <code>PublicateurAlertesKafka.java</code></p>
+<p>تنفيذ النشر عند تشغيل Kafka. يحول <code>EvenementAlerte</code> إلى JSON ويرسله إلى topic المعرّف في الإعدادات، ومفتاح الرسالة <code>porteurCode</code> كي تبقى أحداث الجهاز الواحد في partition وبالترتيب. يفحص الخطأ في المستقبل غير المتزامن، وكذلك أخطاء التسلسل أو الإرسال المتزامن، ويسجلها بدل كسر معاملة المجال.</p>
+<p>#### <code>PublicateurAlertesJournal.java</code></p>
+<p>تنفيذ بديل عندما <code>alertes.kafka.enabled=false</code>. لا يرسل إلى broker؛ يسجل أن حدث التنبيه لم ينشر. يفيد بيئات الاختبار التي تستبدل الناشر أو لا تشغل Kafka.</p>
+<p>#### <code>ConfigKafka.java</code></p>
+<p>عند تفعيل Kafka، يعرّف <code>NewTopic</code> باسم topic التنبيهات بعدد partition واحد ونسخة واحدة. هذا مناسب للتطوير المحلي؛ إعدادات الاعتمادية والتوسع تحتاج عدد نسخ و partitions مناسبًا لبيئة التشغيل.</p>
+<h3>الحزمة <code>securite</code> — المصادقة والصلاحيات ونطاق الفروع</h3>
+<p>#### <code>RolesKeycloak.java</code></p>
+<p>ثوابت أدوار التطبيق كما تأتي من realm Keycloak. <code>convertisseur</code> يجعل Spring يقرأ <code>realm_access.roles</code> ويحول كل دور إلى <code>ROLE_&lt;اسم&gt;</code>. كما يختار <code>preferred_username</code> اسمًا للمستخدم، وهو مهم لتوجيه رسائل WebSocket للمستخدم الصحيح. إذا لم يوجد claim للأدوار يعيد قائمة فارغة.</p>
+<p>#### <code>SecuriteProperties.java</code></p>
+<p>إعدادات JWT تحت <code>securite</code>: <code>issuer</code> الجهة التي أصدرت الرمز، <code>jwkSetUri</code> عنوان المفاتيح العامة للتحقق من التوقيع، و<code>audience</code> التطبيق المستهدف. داخل Docker قد يكون عنوان JWKS داخليًا بينما issuer يبقى العنوان العام المسجل في الرمز.</p>
+<p>#### <code>SecuriteConfig.java</code></p>
+<p>• يوقف CSRF لأن API عديمة الجلسة وتعتمد Bearer token.</p>
+<p>• يفعّل CORS ويجعل الجلسات <code>STATELESS</code>.</p>
+<p>• يسمح علنًا بالصحة والمعلومات في Actuator.</p>
+<p>• يسمح GET على <code>/ws</code> و<code>/api/alertes</code> للأدوار ADMIN وOPERATEUR وRESPONSABLE_FILIALE وDIRECTION. TECHNICIEN غير مخوّل بقراءة التنبيهات.</p>
+<p>• يسمح POST لتأكيد/حل/إغلاق التنبيه لـADMIN وOPERATEUR فقط.</p>
+<p>• يسمح GET على قواعد التنبيه لـADMIN وOPERATEUR ومسؤول الفرع؛ وكل التعديلات على <code>/api/regles</code> تتطلب ADMIN.</p>
+<p>• يرفض أي مسار آخر افتراضيًا.</p>
+<p>• يحول JWT بواسطة <code>RolesKeycloak</code>.</p>
+<p>• <code>resolveurDeJeton</code>: يقرأ Bearer token من Authorization عادة. لمصافحة WebSocket فقط يسمح <code>?access_token=</code> لأن المتصفح لا يتيح دائمًا إضافة Authorization header أثناء handshake. معاملات URL لا تقبل للمسارات الأخرى.</p>
+<p>• <code>jwtDecoder</code>: يتحقق من مفاتيح JWKS، الصلاحية والـissuer الافتراضي، ويضيف شرط أن audience تحتوي <code>supervision-api</code>.</p>
+<p>#### <code>VisibiliteAlertes.java</code></p>
+<p>يحسب نطاق البيانات على مستوى المقياس، فوق صلاحيات المسار. ADMIN وOPERATEUR وDIRECTION يحصلون على <code>TOUT</code>. مسؤول الفرع يحتاج role الصحيح وJWT claim <code>filiale</code> معروفًا؛ خلاف ذلك يحصل على <code>AUCUNE</code>. الفرع المعروف يتحول إلى <code>PerimetreAlertes.filiale</code>. باقي الهويات لا ترى شيئًا. يستخدمه REST وWebSocket بنفس المنطق حتى لا تختلف الرؤية بين الطريقتين.</p>
+<h3>الحزمة <code>web</code> — HTTP وWebSocket</h3>
+<p>#### <code>AlerteController.java</code></p>
+<p>مسارات <code>/api/alertes</code>. GET القائمة يقبل قائمة حالات متكررة وحدًا افتراضيًا 200، ثم يحسب نطاق Authentication ويمرره للخدمة. GET <code>/{id}</code> كذلك يفحص نطاق المستخدم. POST <code>/{id}/acquitter</code>, <code>/resoudre</code>, <code>/cloturer</code> يستدعي الانتقالات المقابلة. الصلاحية الفعلية محددة في <code>SecuriteConfig</code> وليس في annotations داخل المتحكم.</p>
+<p>#### <code>RegleController.java</code></p>
+<p>مسارات <code>/api/regles</code>: GET قائمة وعنصر، POST إنشاء مع <code>@Valid</code> ويرجع 201 ورابط المورد في <code>Location</code>، PUT تعديل، DELETE حذف ويرجع 204. المتحكم رقيق؛ قواعد العمل موجودة في <code>RegleService</code>.</p>
+<p>#### <code>GestionErreurs.java</code></p>
+<p><code>@RestControllerAdvice</code> يحول الاستثناءات إلى <code>ProblemDetail</code> (RFC 9457). المفقود 404، انتقال الحالة المرفوض 409، أخطاء Bean Validation 400 مع تجميع رسائل الحقول، وأخطاء JSON/enum/query parameter غير القابلة للقراءة ترجع 400 برسالة موحدة.</p>
+<p>#### <code>CorsConfig.java</code></p>
+<p>يسمح لمسارات <code>/api/**</code> بأصول Angular المعرفة في <code>AlertesProperties</code> وطرق GET/POST/PUT/DELETE. إعداد WebSocket منفصل في <code>ConfigWebSocket</code>.</p>
+<p>#### <code>ConfigWebSocket.java</code></p>
+<p>يفعّل وسيط STOMP على WebSocket أصلي دون SockJS. يسجل endpoint <code>/ws</code> مع الأصول المسموح بها. الـsimple broker داخل الذاكرة يدعم <code>/queue</code>; بادئة طلبات التطبيق <code>/app</code>; بادئة الوجهات الشخصية <code>/user</code>. واجهة Angular تتصل إلى <code>/ws</code> وتستمع إلى <code>/user/queue/alertes</code>. وسيط الذاكرة مناسب لنسخة واحدة؛ عند تعدد نسخ التطبيق يلزم broker relay مشترك.</p>
+<h2>5. ملفات البناء والإعداد</h2>
+<p>#### <code>pom.xml</code></p>
+<p>يحدد الوحدة Maven باسم <code>alert-service</code> ويرث الإصدارات والتبعيات المشتركة من <code>backend/pom.xml</code>. يضيف Web MVC، WebSocket، JPA، Bean Validation، Spring Kafka، PostgreSQL وقت التشغيل وH2 للاختبارات. لا يعيد تعريف إصدارات Spring لأن الأب يديرها.</p>
+<p>#### <code>Dockerfile</code></p>
+<p>يبني من سياق <code>backend/</code>، لذلك يستطيع Maven رؤية الأب والوحدات المطلوبة. مرحلة البناء تستخدم Maven مع Java 21 وتنفيذ <code>mvn -pl alert-service -am package -DskipTests</code>؛ <code>-am</code> يبني الوحدات التابعة اللازمة. مرحلة التشغيل أصغر وتستخدم JRE 21، تنسخ JAR الناتج، تعرض المنفذ 8082 وتشغّل <code>java -jar app.jar</code>.</p>
+<p>#### <code>src/main/resources/application.yml</code></p>
+<p>• المنفذ 8082 واسم التطبيق <code>alert-service</code>.</p>
+<p>• PostgreSQL المحلي في قاعدة <code>supervision</code>.</p>
+<p>• Hibernate <code>ddl-auto: update</code> ينشئ/يحدث جداول schema <code>alertes</code>؛ لا توجد migrations Flyway حاليًا.</p>
+<p>• Kafka المحلي على <code>localhost:9092</code>، ومجموعة افتراضية <code>alert-service</code> و<code>auto-offset-reset: latest</code>. مستهلك سجل الحديقة يستخدم مجموعة خاصة ويعيد القراءة من البداية صراحة.</p>
+<p>• مهلة انتظار المنتج <code>max.block.ms</code> خمس ثوانٍ.</p>
+<p>• أسماء topics الافتراضية: <code>mesures</code>, <code>statuts</code>, <code>parc</code>, <code>alertes</code>, <code>interventions</code>، ويمكن تغييرها بإعدادات البيئة.</p>
+<p>• أصول محلية مسموحة على localhost و127.0.0.1.</p>
+<p>• Actuator يعرض health وinfo.</p>
+<p>• issuer وJWKS وaudience الخاصة بـKeycloak.</p>
+<p>#### <code>src/test/resources/application.yml</code></p>
+<p>يستبدل PostgreSQL بقاعدة H2 في الذاكرة مع schema <code>ALERTES</code>، ويستخدم <code>create-drop</code> لإنشاء قاعدة نظيفة وإزالتها لكل سياق اختباري. يعطل مستهلكي Kafka، ويضبط CORS المحلي، ويضع JWKS تجريبيًا لأن الاختبارات تستخدم JWT مزيفة ولا تتصل بـKeycloak.</p>
+<h2>6. ملفات الاختبارات</h2>
+<h3>اختبارات المجال</h3>
+<p>#### <code>domaine/AlerteTest.java</code></p>
+<p>يتحقق من دورة الحالات كاملة، وإمكانية الحل مباشرة دون تأكيد، ورفض الانتقالات غير الصحيحة، وأن القيمة الأولى تبقى <code>valeurDeclenchement</code> بينما تتغير القراءة الأخيرة مع <code>observer</code>.</p>
+<p>#### <code>domaine/MoteurReglesTest.java</code></p>
+<p>يختبر حد البطارية strict، تعطيل القاعدة، غياب قياس الشاشة لنوع D، فصل مصادر القياس والحالة، سلوك عوامل المقارنة، وصياغة الرسائل والقيم.</p>
+<p>#### <code>domaine/PerimetreAlertesTest.java</code></p>
+<p>يتأكد من توزيع المقاييس على الفروع، صلاحية TPOT العامة، عدم رؤية الفروع التي ليس لها مقياس، سلوك النطاق الكامل، وقراءة اسم الفرع من دون حساسية لحالة الأحرف.</p>
+<h3>أدوات إعداد الاختبار</h3>
+<p>#### <code>web/ConfigTestAlertes.java</code></p>
+<p>إعداد Spring خاص بالاختبارات؛ يوفر clock قابلة للتحكم وبدائل النشر المطلوبة بدل الاعتماد على خدمات خارجية.</p>
+<p>#### <code>web/ConfigJetonAdmin.java</code></p>
+<p>إعداد اختبار يضيف JWT/Authentication افتراضيًا بدور ADMIN لطلبات MockMvc؛ اختبارات الأدوار تستبدل الهوية عند اختبار الرفض والسماح.</p>
+<p>#### <code>web/HorlogeReglable.java</code></p>
+<p>Clock اختبارية تسمح بضبط الوقت أو تقديمه بشكل حتمي؛ بذلك يمكن اختبار أوقات الفتح والتأكيد والحل دون انتظار حقيقي.</p>
+<p>#### <code>web/PublicateurAlertesMemoire.java</code></p>
+<p>ناشر اختبار يخزن الأحداث في الذاكرة، ويتيح قراءة ما نُشر ومسح القائمة بين الاختبارات. يسمح بفحص أحداث Kafka دون broker.</p>
+<h3>اختبارات HTTP والأمن والرسائل</h3>
+<p>#### <code>web/AlerteControllerTest.java</code></p>
+<p>اختبار تكاملي لـREST وتدفق المعالجة: القواعد الافتراضية، فتح تنبيه بسبب البطارية، منع تكرار التنبيه النشط، تشغيل قاعدتي البطارية عند أقل من 10%، الحل التلقائي، إعادة المزامنة عند التشغيل، نشر جميع الانتقالات، عدم تنبيه شاشة جهاز D، تنبيه offline وعودته، تجاهل الصيانة/السحب، حل التنبيهات السابقة للصيانة فقط، دورة REST، وأخطاء 404/400.</p>
+<p>#### <code>web/RegleControllerTest.java</code></p>
+<p>يفحص إنشاء قاعدة وبدء تطبيقها عند القياس اللاحق، رفض مدخل غير صحيح، تطبيق الحد الجديد عند القياس اللاحق، حل التنبيهات عند تعطيل القاعدة، تحديث شدة التنبيه النشط، وحفظ تاريخ التنبيه عند حذف القاعدة.</p>
+<p>#### <code>web/SecuriteAlertesTest.java</code></p>
+<p>يتحقق من الرفض دون JWT، وصول الأدوار العامة، منع TECHNICIEN وحساب SIMULATEUR، تصفية مسؤول الفرع، إرجاع 404 للتنبيه خارج النطاق، اقتصار تغييرات التنبيه على ADMIN/OPERATEUR، قراءة القواعد للأدوار المطلوبة، وكتابة القواعد للـADMIN وحده.</p>
+<p>#### <code>web/WebSocketAlertesTest.java</code></p>
+<p>يشغّل WebSocket/STOMP حقيقيًا على منفذ اختبار. يثبت أن ADMIN يرى كل التنبيهات وأن مسؤول TPUB تصله تنبيهات الشاشة فقط، وأن TECHNICIEN والاتصال بلا token والرمز الموقع بمفتاح مختلف تُرفض.</p>
+<p>#### <code>web/AbonnesKafkaTest.java</code></p>
+<p>يرسل أحداثًا تجريبية عبر مسارات المجال للتحقق من حالة الصيانة وإعادة المراقبة بعد الصيانة، حل التنبيهات التي سبقت الصيانة، وإرفاق التدخل المنتهي ثم انتظار القياس لتأكيد اختفاء المشكلة قبل حل التنبيه.</p>
+<h2>7. مثال عملي لتقييم القاعدة</h2>
+<p>قاعدة: <code>BATTERIE_PCT INFERIEUR 20</code>, شدتها <code>MAJEURE</code>.</p>
+<p>1. تصل قياس بطارية <code>18.5</code>.</p>
+<p>2. <code>MoteurRegles.valeursMesure</code> ينتج قيمة للبطارية، مع بقية المقاييس.</p>
+<p>3. <code>evaluer</code> يرى أن <code>18.5 &lt; 20</code>، فيرجع <code>DECLENCHEE</code>.</p>
+<p>4. <code>AlerteService</code> لا يجد تنبيهًا نشطًا لهذه القاعدة والجهاز، فيحفظ واحدًا بحالة <code>OUVERTE</code> وقيمة d&#233;clenchement <code>18.5</code>.</p>
+<p>5. ينشر <code>NOUVELLE</code> بعد commit عبر WebSocket للمستخدمين ذوي الصلاحية، وعلى Kafka.</p>
+<p>6. القياس التالي <code>17</code> يحدث <code>derniereValeur</code> فقط. لا ينشئ تنبيهًا ثانيًا.</p>
+<p>7. عندما تصل قيمة <code>22</code> يرجع المحرك <code>NORMALE</code>، فيتحول التنبيه إلى <code>RESOLUE</code> تلقائيًا ويذيع <code>MISE_A_JOUR</code>.</p>
+<h2>8. حالات يجب الانتباه لها أثناء قراءة التنفيذ</h2>
+<p>• مستوى الشدة لا يمنع تكرار تنبيهات قواعد مختلفة: أقل من 10% يحقق قاعدتي البطارية، لذلك يمكن أن يوجد تنبيهان مختلفان للجهاز نفسه.</p>
+<p>• تعطيل القاعدة يحل التنبيهات النشطة؛ تعديل الحد لا يعيد تقييمها لحظيًا، بل عند القياس التالي.</p>
+<p>• تأكيد التنبيه لا يعني اختفاء العطل؛ إنه فقط تسجيل أن مشغلًا استلمه.</p>
+<p>• الحل اليدوي ينهي التنبيه الحالي، لكن إذا بقيت المشكلة فالتقييم التالي قد يفتح تنبيهًا جديدًا.</p>
+<p>• تنبيهات الصيانة والسحب تحل تلقائيًا فقط إذا كانت مفتوحة قبل حدث الحديقة التاريخي.</p>
+<p>• نشر Kafka غير ذري مع اعتماد قاعدة البيانات. التنفيذ يسجل فشل النشر ولا يتراجع عن المعاملة. لذلك توجد <code>ResynchronisationAlertes</code> لتعويض إعادة التشغيل، لكن هذا ليس بديلًا كاملًا عن outbox transactional.</p>
+<p>• WebSocket broker الحالي داخل الذاكرة؛ بث المستخدمين عبر أكثر من نسخة يحتاج وسيطًا مشتركًا.</p>
+<h2>9. خلاصة أدوار الملفات</h2>
+<table><tr>
+<td>الطبقة</td>
+<td>الملفات</td>
+<td>معناها</td>
+</tr></table>
+<table><tr>
+<td>المجال</td>
+<td><code>Alerte</code>, <code>RegleAlerte</code>, enums, <code>MoteurRegles</code>, <code>PerimetreAlertes</code></td>
+<td>قواعد مستقلة عن HTTP وSpring قدر الإمكان.</td>
+</tr></table>
+<table><tr>
+<td>التخزين</td>
+<td><code>AlerteRepository</code>, <code>RegleAlerteRepository</code></td>
+<td>استعلامات قاعدة البيانات.</td>
+</tr></table>
+<table><tr>
+<td>التطبيقات</td>
+<td><code>AlerteService</code>, <code>RegleService</code>, <code>RegistreParc</code>, <code>DiffusionAlertes</code></td>
+<td>تنسيق دورة العمل والمصادر الخارجية.</td>
+</tr></table>
+<table><tr>
+<td>الواجهات</td>
+<td><code>AlerteController</code>, <code>RegleController</code>, <code>ConfigWebSocket</code>, <code>GestionErreurs</code></td>
+<td>REST وSTOMP وتحويل الأخطاء.</td>
+</tr></table>
+<table><tr>
+<td>الرسائل</td>
+<td><code>Abonne*</code>, <code>Publicateur*</code>, records Kafka</td>
+<td>إدخال/إخراج أحداث النظام.</td>
+</tr></table>
+<table><tr>
+<td>الأمن</td>
+<td><code>SecuriteConfig</code>, <code>RolesKeycloak</code>, <code>VisibiliteAlertes</code></td>
+<td>من يستطيع تنفيذ ماذا ورؤية أي مقياس.</td>
+</tr></table>
+<table><tr>
+<td>البناء</td>
+<td><code>pom.xml</code>, <code>Dockerfile</code>, YAML</td>
+<td>التبعيات والتعبئة والتشغيل.</td>
+</tr></table>
+<table><tr>
+<td>الاختبارات</td>
+<td>ملفات <code>*Test.java</code> وإعدادات الاختبار</td>
+<td>التحقق من المجال والتكامل والأمان.</td>
+</tr></table>
+</body></html>

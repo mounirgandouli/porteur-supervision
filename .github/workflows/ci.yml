@@ -1,0 +1,226 @@
+name: CI
+
+# Déclenché à chaque push et à chaque pull request. Voir docs/integration-continue.md.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # --------------------------------------------------------------------------------------------------------------------
+  # Backend : tous les modules Maven, tests PostgreSQL et MQTT inclus (ils ne sont plus ignorés), couverture JaCoCo.
+  # --------------------------------------------------------------------------------------------------------------------
+  backend:
+    name: Backend (Maven, JaCoCo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+      - name: Dépendances de test (PostgreSQL 16 et Mosquitto authentifié)
+        # .env.ci est généré ici à partir de valeurs aléatoires de test (aucun secret réel, rien n'est affiché) ;
+        # le script démarre PostgreSQL (conteneur ci-postgres) et le broker infra/mosquitto/compose.test.yml, puis exporte
+        # POSTGRES_TEST_* et MQTT_TEST_BROKER vers les étapes suivantes.
+        run: infra/ci/pile-de-test.sh
+      - name: Build et tests de tous les modules
+        working-directory: backend
+        run: mvn -B -ntp verify
+      - name: Chiffres de couverture par module
+        if: always()
+        run: python3 infra/ci/resume_couverture.py backend --markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Arrêt des dépendances de test
+        if: always()
+        run: infra/ci/pile-de-test.sh arreter
+      - name: Rapports de tests (surefire)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-tests
+          path: backend/*/target/surefire-reports/*.xml
+          if-no-files-found: warn
+      - name: Rapports de couverture (JaCoCo)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-couverture-jacoco
+          path: |
+            backend/*/target/site/jacoco/
+            !backend/*/target/site/jacoco/jacoco-resources
+          if-no-files-found: warn
+
+  # --------------------------------------------------------------------------------------------------------------------
+  simulator:
+    name: Simulateur (Maven, JaCoCo)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: simulator/pom.xml
+      - name: Build et tests
+        working-directory: simulator
+        run: mvn -B -ntp verify
+      - name: Chiffres de couverture
+        if: always()
+        run: python3 infra/ci/resume_couverture.py simulator --markdown >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-tests-et-couverture
+          path: |
+            simulator/target/surefire-reports/*.xml
+            simulator/target/site/jacoco/
+          if-no-files-found: warn
+
+  # --------------------------------------------------------------------------------------------------------------------
+  frontend:
+    name: Frontend (Jest, build Angular)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Tests (garde-fou nginx puis Jest)
+        run: npm test
+      - name: Couverture lcov (mêmes specs, lue par SonarQube)
+        run: npm run test:couverture
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-couverture
+          path: frontend/coverage/
+          if-no-files-found: warn
+
+  # --------------------------------------------------------------------------------------------------------------------
+  ia-service:
+    name: ia-service (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend/ia-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/ia-service/requirements-test.txt
+      - run: pip install -r requirements-test.txt pytest-cov==5.0.0
+      - name: Tests avec couverture
+        run: python -m pytest --cov=ia --cov-report=xml:coverage.xml --cov-report=term --junitxml=rapport-pytest.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ia-service-tests-et-couverture
+          path: |
+            backend/ia-service/rapport-pytest.xml
+            backend/ia-service/coverage.xml
+          if-no-files-found: warn
+
+  # --------------------------------------------------------------------------------------------------------------------
+  infra:
+    name: Infra (scan des secrets, scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==8.3.3
+      - name: Aucun secret versionné, initialisation Mosquitto
+        run: python -m pytest infra -q
+      - name: Syntaxe du fichier Compose (valeurs de CI, aucune valeur réelle)
+        run: |
+          infra/ci/generer-env-ci.sh .env.ci
+          docker compose --env-file .env.ci -f infra/docker-compose.yml --profile qualite config --quiet
+
+  # --------------------------------------------------------------------------------------------------------------------
+  # Images Docker de chaque service + scan Trivy. Échec sur les vulnérabilités CRITICAL qui ont un correctif.
+  # --------------------------------------------------------------------------------------------------------------------
+  images:
+    name: Image ${{ matrix.service }} + Trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { service: gateway,              contexte: backend,             dockerfile: backend/gateway/Dockerfile }
+          - { service: parc-service,         contexte: backend,             dockerfile: backend/parc-service/Dockerfile }
+          - { service: telemetry-service,    contexte: backend,             dockerfile: backend/telemetry-service/Dockerfile }
+          - { service: alert-service,        contexte: backend,             dockerfile: backend/alert-service/Dockerfile }
+          - { service: user-service,         contexte: backend,             dockerfile: backend/user-service/Dockerfile }
+          - { service: commande-service,     contexte: backend,             dockerfile: backend/commande-service/Dockerfile }
+          - { service: intervention-service, contexte: backend,             dockerfile: backend/intervention-service/Dockerfile }
+          - { service: reporting-service,    contexte: backend,             dockerfile: backend/reporting-service/Dockerfile }
+          - { service: incident-service,     contexte: backend,             dockerfile: backend/incident-service/Dockerfile }
+          - { service: campagne-service,     contexte: backend,             dockerfile: backend/campagne-service/Dockerfile }
+          - { service: ia-service,           contexte: backend/ia-service,  dockerfile: backend/ia-service/Dockerfile }
+          - { service: simulator,            contexte: simulator,           dockerfile: simulator/Dockerfile }
+          - { service: frontend,             contexte: frontend,            dockerfile: frontend/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build de l'image (non publiée)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.contexte }}
+          file: ${{ matrix.dockerfile }}
+          # le frontend récupère nginx.conf dans un contexte supplémentaire (voir infra/docker-compose.yml)
+          build-contexts: |
+            nginx=infra/nginx
+            docs=docs
+          load: true
+          push: false
+          tags: porteurs/${{ matrix.service }}:ci
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: Scan Trivy (CRITICAL corrigeables) - rapport JSON
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: porteurs/${{ matrix.service }}:ci
+          format: json
+          output: trivy-${{ matrix.service }}.json
+          severity: CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore
+          vuln-type: os,library
+          exit-code: "1"
+      - name: Résumé Trivy
+        if: always()
+        run: |
+          if [ -f trivy-${{ matrix.service }}.json ]; then
+            python3 infra/ci/resume_trivy.py trivy-${{ matrix.service }}.json >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}.json
+          if-no-files-found: warn

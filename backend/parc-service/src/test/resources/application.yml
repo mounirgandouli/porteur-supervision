@@ -1,0 +1,34 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:parc;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS PARC
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: parc
+        hbm2ddl:
+          create_namespaces: true
+
+parc:
+  kafka:
+    # pas de broker dans les tests : les événements sont capturés par PublicateurMemoire
+    enabled: false
+    topic: parc
+  cors-origines:
+    - http://localhost:4200
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api
+
+mqtt:
+  provisionnement:
+    enabled: false
+    cle: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    periode-ms: 3600000

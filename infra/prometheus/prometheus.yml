@@ -1,0 +1,42 @@
+# Collecte des métriques techniques (supervision technique de la plateforme, pas des Porteurs).
+# Chaque service Spring expose /actuator/prometheus sur un port de gestion séparé (port du service + 1000), non publié
+# par Docker et jamais routé par la gateway : seul ce réseau interne y accède. ia-service sert /metrics sur son port.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: services-spring
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['gateway:9080']
+        labels: { application: gateway }
+      - targets: ['telemetry-service:9081']
+        labels: { application: telemetry-service }
+      - targets: ['alert-service:9082']
+        labels: { application: alert-service }
+      - targets: ['parc-service:9083']
+        labels: { application: parc-service }
+      - targets: ['user-service:9084']
+        labels: { application: user-service }
+      - targets: ['commande-service:9085']
+        labels: { application: commande-service }
+      - targets: ['intervention-service:9086']
+        labels: { application: intervention-service }
+      - targets: ['reporting-service:9087']
+        labels: { application: reporting-service }
+      - targets: ['incident-service:9089']
+        labels: { application: incident-service }
+      - targets: ['campagne-service:9091']
+        labels: { application: campagne-service }
+
+  - job_name: ia-service
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['ia-service:8088']
+        labels: { application: ia-service }
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+        labels: { application: prometheus }

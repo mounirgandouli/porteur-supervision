@@ -1,0 +1,282 @@
+<header class="barre">
+  <div>
+    <h1>Interventions</h1>
+    <p class="sous-titre">
+      @if (peutGerer()) {
+        Planification et suivi des interventions des techniciens sur les Porteurs.
+      } @else {
+        Consultation{{ auth.utilisateur()?.filiale ? ' : interventions liées aux alertes de votre filiale' : '' }}.
+      }
+    </p>
+  </div>
+  @if (peutGerer()) {
+    <span class="actions">
+      <button type="button" class="bouton" (click)="tourneesOuvertes.set(!tourneesOuvertes())">
+        {{ tourneesOuvertes() ? 'Masquer les tournées' : 'Planifier les tournées' }}
+      </button>
+      <button type="button" class="bouton principal" (click)="ouvrirCreation()" [disabled]="creationOuverte()">+ Nouvelle intervention</button>
+      <button type="button" class="bouton" (click)="inventaireOuvert.set(!inventaireOuvert())">Inventorier un équipement installé</button>
+      <button type="button" class="bouton" (click)="charger()">Actualiser</button>
+    </span>
+  }
+</header>
+
+@if (peutGerer() && tourneesOuvertes()) {
+  <app-planificateur-tournees />
+}
+
+@if (erreur(); as e) {
+  <div class="bandeau erreur" role="alert">{{ e }}</div>
+}
+
+@if (inventaireOuvert()) {
+  <section class="panneau creation" aria-label="Inventorier un équipement installé">
+    <h2>Inventorier un équipement déjà installé</h2>
+    <p class="discret">Cette saisie initialise l’inventaire. Les remplacements suivants sont enregistrés à la clôture d’une intervention technicien.</p>
+    <div class="grille-form">
+      <label>Porteur<input [value]="nouvelEquipement().porteurCode" placeholder="TN-SOU-001" (input)="modifierEquipement('porteurCode', $any($event.target).value)" /></label>
+      <label>Domaine<select [value]="nouvelEquipement().domaine" (change)="modifierEquipement('domaine', $any($event.target).value)">
+        @for (d of domainesControleDisponibles; track d) { <option [value]="d">{{ libellesDomaineControle[d] }}</option> }
+      </select></label>
+      <label>Référence<input [value]="nouvelEquipement().reference" (input)="modifierEquipement('reference', $any($event.target).value)" /></label>
+      <label>Numéro de série<input [value]="nouvelEquipement().numeroSerie" (input)="modifierEquipement('numeroSerie', $any($event.target).value)" /></label>
+    </div>
+    <div class="actions"><button class="bouton principal" type="button" (click)="enregistrerEquipement()" [disabled]="enCours()">Enregistrer l’installation</button>
+      <button class="bouton" type="button" (click)="inventaireOuvert.set(false)">Annuler</button></div>
+  </section>
+}
+@if (succes(); as s) {
+  <div class="bandeau succes" role="status">{{ s }}</div>
+}
+
+@if (creationOuverte()) {
+  <section class="panneau creation" aria-label="Nouvelle intervention">
+    <h2>Nouvelle intervention</h2>
+    @if (origine().alerteId || origine().commandeId || origine().incidentId) {
+      <p class="note origine">
+        @if (origine().incidentId) { Depuis l'incident #{{ origine().incidentId }}. }
+        @if (origine().alerteId) { Depuis l'alerte #{{ origine().alerteId }}. }
+        @if (origine().commandeId) { Depuis la commande #{{ origine().commandeId }}. }
+      </p>
+    }
+    <form [formGroup]="form" (ngSubmit)="creer()" novalidate>
+      <div class="grille-form">
+        <label>Type d’intervention
+          <select formControlName="nature">
+            <option value="CORRECTIVE">Corrective (problème déjà détecté)</option>
+            <option value="PREVENTIVE">Contrôle préventif planifié</option>
+          </select>
+        </label>
+        <label>Porteur
+          <input formControlName="porteurCode" autocomplete="off" placeholder="ex. TN-SOU-001"
+                 [readonly]="!!origine().alerteId || !!origine().commandeId" />
+          @if (form.controls.porteurCode.invalid && form.controls.porteurCode.touched) {
+            <span class="aide-erreur">Le code du Porteur est obligatoire.</span>
+          }
+        </label>
+        <label>Priorité
+          <select formControlName="priorite">
+            @for (p of priorites; track p) {
+              <option [value]="p">{{ libellesPriorite[p] }}</option>
+            }
+          </select>
+        </label>
+        <label>Technicien
+          <select formControlName="technicien">
+            <option value="">— à assigner plus tard —</option>
+            @for (t of techniciens(); track t.identifiant) {
+              <option [value]="t.identifiant">{{ t.nom }} ({{ t.identifiant }})</option>
+            }
+          </select>
+        </label>
+        <label>Date prévue
+          <input type="date" formControlName="datePrevue" />
+        </label>
+      </div>
+      @if (form.controls.nature.value === 'PREVENTIVE') {
+        @if (form.controls.remplacementPlanifie.value) {
+          <p class="note origine">Cette intervention est liée à la recommandation de remplacement. Après la pose, effectuez un nouveau contrôle et choisissez « Conforme » pour clôturer le suivi.</p>
+          <label><input type="checkbox" formControlName="remplacementPlanifie" /> Intervention de remplacement liée à cette recommandation</label>
+        }
+        <fieldset class="domaines-controle">
+          <legend>Domaines à vérifier</legend>
+          @for (d of domainesControleDisponibles; track d) {
+            <label>
+              <input type="checkbox" [checked]="form.controls.domainesControle.value.includes(d)"
+                     (change)="changerDomaineControle(d, $any($event.target).checked)" />
+              {{ libellesDomaineControle[d] }}
+            </label>
+          }
+          <p class="discret">Un Porteur de type D ne propose pas de contrôle d’écran.</p>
+        </fieldset>
+      }
+      <label>Titre
+        <input formControlName="titre" autocomplete="off" />
+        @if (form.controls.titre.invalid && form.controls.titre.touched) {
+          <span class="aide-erreur">Le titre est obligatoire (120 caractères au plus).</span>
+        }
+      </label>
+      <label>Description
+        <textarea formControlName="description" rows="3"></textarea>
+      </label>
+      <div class="actions">
+        <button type="submit" class="bouton principal" [disabled]="enCours()">Créer l'intervention</button>
+        <button type="button" class="bouton" (click)="creationOuverte.set(false)">Annuler</button>
+      </div>
+    </form>
+  </section>
+}
+
+<section class="panneau">
+  <div class="filtres" aria-label="Filtres">
+    <label>Statut
+      <select (change)="filtrer('statut', $any($event.target).value)">
+        <option value="">Tous</option>
+        @for (s of statuts; track s) {
+          <option [value]="s" [selected]="s === filtreStatut()">{{ libellesStatut[s] }}</option>
+        }
+      </select>
+    </label>
+    <label>Technicien
+      <select (change)="filtrer('technicien', $any($event.target).value)">
+        <option value="">Tous</option>
+        @for (t of techniciensFiltre(); track t.identifiant) {
+          <option [value]="t.identifiant" [selected]="t.identifiant === filtreTechnicien()">{{ t.nom }}</option>
+        }
+      </select>
+    </label>
+    <label>Priorité
+      <select (change)="filtrer('priorite', $any($event.target).value)">
+        <option value="">Toutes</option>
+        @for (p of priorites; track p) {
+          <option [value]="p" [selected]="p === filtrePriorite()">{{ libellesPriorite[p] }}</option>
+        }
+      </select>
+    </label>
+  </div>
+
+  <div class="tableau-conteneur">
+    <table>
+      <thead>
+        <tr>
+          <th>N°</th>
+          <th>Porteur</th>
+          <th>Intervention</th>
+          <th>Priorité</th>
+          <th>Technicien</th>
+          <th>Prévue le</th>
+          <th>Statut</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (i of interventions(); track i.id) {
+          <tr [class.inactif]="!estOuverte(i)">
+            <td class="code">#{{ i.id }}</td>
+            <td class="code">{{ i.porteurCode }}</td>
+            <td class="intitule">
+              <span>{{ i.titre }}</span>
+              <span class="discret">
+                {{ i.nature === 'PREVENTIVE' ? 'Contrôle préventif' : 'Intervention corrective' }}
+                @if (i.domainesControle?.length) { · Domaines : {{ i.domainesControle?.join(', ') }} · }
+                @if (i.alerteId) { alerte #{{ i.alerteId }} · }
+                @if (i.commandeId) { commande #{{ i.commandeId }} · }
+                par {{ i.createur }}, {{ i.creeLe | date: 'dd/MM HH:mm' }}
+              </span>
+              @if (i.rapport) {
+                <span class="rapport">Rapport : {{ i.rapport }}</span>
+              }
+              @if (i.resultatsControle && (i.domainesControle?.length ?? 0) > 0) {
+                <span class="discret">Résultats :
+                  @for (d of i.domainesControle ?? []; track d) {
+                    {{ libellesDomaineControle[d] }} : {{ resultatControleAffiche(i, d) }}{{ !$last ? ' · ' : '' }}
+                  }
+                </span>
+              }
+              @if (i.motifAnnulation) {
+                <span class="discret">Annulée : {{ i.motifAnnulation }}</span>
+              }
+            </td>
+            <td><span class="pastille" [style.--c]="couleursPriorite[i.priorite]">{{ libellesPriorite[i.priorite] }}</span></td>
+            <td>
+              @if (peutGerer() && i.statut === 'PLANIFIEE') {
+                <select class="assignation" [attr.aria-label]="'Technicien de l’intervention ' + i.id" [disabled]="enCours()"
+                        (change)="assigner(i, $any($event.target).value)">
+                  <option value="" [selected]="!i.technicien" disabled>— à assigner —</option>
+                  @for (t of techniciens(); track t.identifiant) {
+                    <option [value]="t.identifiant" [selected]="t.identifiant === i.technicien">{{ t.nom }}</option>
+                  }
+                </select>
+              } @else {
+                {{ i.technicienNom ?? '—' }}
+              }
+            </td>
+            <td>{{ i.datePrevue | date: 'dd/MM/yyyy' }}</td>
+            <td><span class="pastille" [style.--c]="couleursStatut[i.statut]">{{ libellesStatut[i.statut] }}</span></td>
+            <td>
+              @if (peutGerer() && estOuverte(i)) {
+                @if (annulation()?.id === i.id) {
+                  <div class="confirmation">
+                    <input placeholder="Motif (facultatif)" [value]="annulation()!.motif"
+                           (input)="annulation.set({ id: i.id, motif: $any($event.target).value })" />
+                    <button type="button" class="bouton danger" (click)="confirmerAnnulation()" [disabled]="enCours()">
+                      Confirmer l'annulation
+                    </button>
+                    <button type="button" class="bouton" (click)="annulation.set(null)">Retour</button>
+                  </div>
+                } @else {
+                  <button type="button" class="bouton danger-texte" (click)="demanderAnnulation(i)">Annuler</button>
+                }
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="8" class="vide">{{ charge() ? 'Aucune intervention.' : 'Chargement…' }}</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</section>
+
+@if (historiquesEquipements().length > 0) {
+  <section class="panneau" aria-label="Historique des équipements">
+    <h2>Équipements à surveiller</h2>
+    <p class="sous-titre">Les équipements correspondent au Porteur et au domaine contrôlé. Trois signalements, ou deux réparations nécessaires, déclenchent une recommandation de remplacement.</p>
+    <div class="tableau-conteneur">
+      <table>
+        <thead><tr><th>Porteur</th><th>Équipement</th><th>Pièce actuellement installée</th><th>Défauts depuis pose (ou relevés, si non inventorié)</th><th>Historique</th><th>État du suivi</th><th>Suite recommandée</th></tr></thead>
+        <tbody>
+          @for (e of historiquesEquipements(); track e.porteurCode + e.domaine) {
+            <tr>
+              <td class="code">{{ e.porteurCode }}</td>
+              <td>{{ libellesDomaineControle[e.domaine] }}</td>
+              <td>
+                @if (e.inventorie === false) {
+                  <span class="statut alerte">Non inventorié</span>
+                  <span class="discret"> aucune pièce enregistrée pour ce Porteur et ce domaine</span>
+                } @else {
+                  <span>{{ e.referenceInstallee || 'Non renseignée' }}</span>
+                }
+                @if (e.referenceInstallee) { <span> · série {{ e.numeroSerieInstalle || 'non renseigné' }} · posée le {{ e.dateInstallation ? (e.dateInstallation | date: 'dd/MM/yyyy') : 'date inconnue' }}</span> }
+              </td>
+              <td>{{ e.signalements }} signalement(s), {{ e.reparationsNecessaires }} réparation(s) nécessaire(s)</td>
+              <td>
+                @if (e.historique.length) {
+                  @for (h of e.historique; track $index) { <span class="discret">{{ h.interventionId ? '#' + h.interventionId + ' · ' : '' }}{{ h.date | date: 'dd/MM/yy' }} · {{ h.resultat ? libellesResultatControle[h.resultat] : 'Installation initiale' }}@if (h.referencePiece) { · pièce {{ h.referencePiece }} ({{ h.numeroSerie }}) }@if (h.referencePrecedente) { ← ancienne pièce {{ h.referencePrecedente }} ({{ h.numeroSeriePrecedent }}) }{{ !$last ? ' ; ' : '' }}</span> }
+                } @else { <span class="discret">Aucun événement enregistré</span> }
+              </td>
+              <td><span class="statut" [class.actif]="e.etatSuivi === 'RESOLUE'">{{ libelleSuivi(e) }}</span></td>
+              <td>
+                @if (e.remplacementRecommande) { <strong>Remplacement recommandé.</strong> }
+                {{ e.recommandation || (e.remplacementRecommande ? 'Planifier une intervention de remplacement.' : 'Continuer les contrôles préventifs.') }}
+                @if (peutGerer() && e.remplacementRecommande && (e.etatSuivi === 'A_TRAITER' || e.etatSuivi === 'REOUVERTE')) {
+                  <div><button type="button" class="bouton" (click)="planifierRemplacement(e)">Planifier le remplacement</button></div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}

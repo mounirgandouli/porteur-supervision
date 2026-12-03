@@ -1,0 +1,16 @@
+# Exceptions Trivy justifiées, à retirer lors du passage à Spring Boot 4.
+# Le correctif open source n'existe que dans Spring Framework 7.0.9 (Spring Boot 4) : la branche 6.2 n'en reçoit plus
+# en open source. Les trois conditions d'exploitation ci-dessous sont absentes du projet (vérifié par recherche dans le code).
+
+# CVE-2026-47884 : exige XsltView avec un mapping "/**" et un nom de vue implicite. Aucun XsltView dans le projet.
+# https://spring.io/security/cve-2026-47884
+CVE-2026-47884
+
+# CVE-2026-47890 : exige l'envoi de fragments de vue en SSE. Aucun SSE dans le projet.
+# https://spring.io/security/cve-2026-47890
+CVE-2026-47890
+
+# CVE-2026-47892 : exige des endpoints fonctionnels (RouterFunction) servis par un DispatcherServlet. Aucun RouterFunction
+# dans le projet, et la gateway est en WebFlux, sans DispatcherServlet.
+# https://spring.io/security/cve-2026-47892
+CVE-2026-47892

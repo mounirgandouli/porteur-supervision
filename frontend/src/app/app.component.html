@@ -1,0 +1,80 @@
+<nav class="navigation" aria-label="Navigation principale">
+  <span class="marque">TPOT · Porteurs</span>
+  @if (responsable()) {
+    <!-- menu réduit d'un responsable de filiale : son espace, ses rapports, ses interventions -->
+    <a routerLink="/mon-espace" routerLinkActive="actif">{{ titreEspace() }}</a>
+    <a routerLink="/mes-rapports" routerLinkActive="actif">Mes rapports</a>
+    @if (auth.permissions().lireCampagnes) {
+      <a routerLink="/campagnes" routerLinkActive="actif">Campagnes</a>
+    }
+  } @else {
+    @if (auth.permissions().lireSupervision) {
+      <a [routerLink]="lienSupervision()" routerLinkActive="actif" [routerLinkActiveOptions]="{ exact: true }">Supervision</a>
+    }
+    @if (auth.permissions().lireRapports) {
+      <a routerLink="/tableau-de-bord" routerLinkActive="actif">Tableau de bord</a>
+    }
+    @if (auth.permissions().espaceFiliale) {
+      <a routerLink="/mon-espace" routerLinkActive="actif">Espaces filiales</a>
+    }
+  }
+  @if (auth.permissions().realiserInterventions) {
+    <a routerLink="/mes-interventions" routerLinkActive="actif">Mes interventions</a>
+  } @else if (auth.permissions().lireInterventions) {
+    <a routerLink="/interventions" routerLinkActive="actif">Interventions</a>
+  }
+  @if (auth.permissions().lireStock) {
+    <a routerLink="/stock" routerLinkActive="actif">Stock</a>
+  }
+  @if (auth.permissions().lireIncidents) {
+    <a routerLink="/incidents" routerLinkActive="actif" class="lien-incidents">
+      {{ auth.permissions().lireSla ? 'Incidents' : 'Mes incidents' }}
+      @if (incidents.nonAcquittes() > 0) {
+        <span class="pastille" [class.critique]="incidents.critiqueNonAcquitte()"
+              [attr.aria-label]="incidents.nonAcquittes() + ' ' + accorder(incidents.nonAcquittes(), 'incident') + ' à acquitter'">{{ incidents.nonAcquittes() }}</span>
+      }
+    </a>
+  }
+  @if (auth.permissions().lireCampagnes && !responsable()) {
+    <a routerLink="/campagnes" routerLinkActive="actif">Campagnes</a>
+  }
+  @if (auth.permissions().lireParc) {
+    <a routerLink="/parc" routerLinkActive="actif">Gestion du parc</a>
+  }
+  @if (auth.permissions().lireRegles) {
+    <a routerLink="/regles" routerLinkActive="actif">Règles d'alerte</a>
+  }
+  @if (auth.permissions().gererIA) {
+    <a routerLink="/ia" routerLinkActive="actif">IA</a>
+    <a routerLink="/base-connaissances" routerLinkActive="actif">Base de connaissances</a>
+  }
+  @if (auth.permissions().gererUtilisateurs) {
+    <a routerLink="/utilisateurs" routerLinkActive="actif">Utilisateurs</a>
+  }
+  @if (auth.permissions().superviserTechnique) {
+    <a [href]="urlSupervisionTechnique" target="_blank" rel="noopener">Supervision technique</a>
+  }
+
+  @if (auth.permissions().lireAlertes) {
+  <a [routerLink]="responsable() ? '/mon-espace' : lienSupervision()" fragment="alertes" class="compteur" [class.vide]="alertes.nonAcquittees() === 0"
+     [class.critique]="alertes.critiqueNonAcquittee()"
+     [attr.aria-label]="alertes.nonAcquittees() + ' ' + accorder(alertes.nonAcquittees(), 'alerte') + ' à acquitter'">
+    Alertes <span class="pastille">{{ alertes.nonAcquittees() }}</span>
+  </a>
+  }
+
+  @if (auth.utilisateur(); as u) {
+    <div class="utilisateur">
+      <span class="identite">
+        <strong>{{ u.nom }}</strong>
+        <span class="role">{{ auth.libelleRole() }}{{ u.filiale ? ' · ' + u.filiale : '' }}</span>
+      </span>
+      <button type="button" class="deconnexion" (click)="auth.deconnecter()">Déconnexion</button>
+    </div>
+  }
+</nav>
+
+<app-notifications />
+<app-notifications-incidents />
+
+<router-outlet />

@@ -1,0 +1,230 @@
+:host {
+  display: block;
+}
+
+.barre {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+.sous-titre,
+.discret {
+  margin: 4px 0 0;
+  color: var(--texte-discret);
+  font-size: 13px;
+}
+
+.exports {
+  display: flex;
+  gap: 6px;
+}
+
+.filtres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.periodes {
+  display: inline-flex;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.periodes button {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 12px;
+  border: 0;
+  border-right: 1px solid var(--bordure);
+  background: var(--surface);
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.periodes button:last-child {
+  border-right: 0;
+}
+
+.periodes button.actif {
+  background: var(--accent);
+  color: var(--accent-fonce);
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+input,
+select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--texte);
+  background: var(--champ);
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.bandeau {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.bandeau.erreur {
+  background: color-mix(in srgb, var(--panne) 10%, transparent);
+  color: var(--panne);
+}
+
+.bandeau.succes {
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  color: var(--ok);
+}
+
+.bandeau.perimetre {
+  background: var(--survol);
+  color: var(--texte);
+}
+
+.section {
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.tuiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.tuile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--fond);
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+.tuile .valeur {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--texte);
+  font-variant-numeric: tabular-nums;
+}
+
+.tuile.petite .valeur {
+  font-size: 17px;
+}
+
+.tuile.negatif .valeur {
+  color: var(--panne);
+}
+
+.graphiques {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--texte-discret);
+  font-size: 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bordure);
+}
+
+td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bordure);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+details summary {
+  cursor: pointer;
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.vide {
+  text-align: center;
+  color: var(--texte-discret);
+  padding: 24px 8px;
+}
+
+.bouton {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--bordure);
+  background: var(--surface);
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.bouton:hover:not(:disabled) {
+  background: var(--survol);
+}
+
+.bouton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bouton.principal {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fonce); font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .barre {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

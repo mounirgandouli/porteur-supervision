@@ -1,0 +1,40 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: user-service
+
+# API d'administration de Keycloak, avec le compte de service « gestion-utilisateurs » (droits limités aux utilisateurs).
+# Dans Docker : ANNUAIRE_URL=http://keycloak:8080. Le secret vient de .env (GESTION_UTILISATEURS_CLIENT_SECRET).
+annuaire:
+  url: http://localhost:8180
+  realm: tukhnanutha
+  client-id: gestion-utilisateurs
+  client-secret: ${GESTION_UTILISATEURS_CLIENT_SECRET:}
+
+# Jetons Keycloak des utilisateurs (BF1). Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI).
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9084}
+  metrics:
+    tags:
+      application: user-service
+
+# Documentation OpenAPI (BNF5) : JSON seulement (GET /v3/api-docs, ADMIN), pas d'interface Swagger.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    path: /v3/api-docs

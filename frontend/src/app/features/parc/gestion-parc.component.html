@@ -1,0 +1,340 @@
+@if (motDePasseMqtt(); as secret) {
+  <div class="bandeau" role="status">
+    Mot de passe MQTT du nouveau Porteur (affiché une seule fois) : <code>{{ secret }}</code>
+    <button type="button" (click)="motDePasseMqtt.set(null)">J’ai conservé le mot de passe</button>
+  </div>
+}
+<header class="barre">
+  <div>
+    <h1>Gestion du parc</h1>
+    <p class="sous-titre">
+      {{ compteParStatut().EN_SERVICE }} en service · {{ compteParStatut().PLANIFIE }} {{ accorder(compteParStatut().PLANIFIE, 'planifié') }}
+      · {{ compteParStatut().EN_MAINTENANCE }} en maintenance
+      @if (inclureRetires()) {
+        · {{ compteParStatut().RETIRE }} {{ accorder(compteParStatut().RETIRE, 'retiré') }}
+      }
+    </p>
+  </div>
+  @if (auth.permissions().gererParc) {
+    <button type="button" class="bouton principal" (click)="ouvrirAjout()" [disabled]="mode() === 'ajout'">
+      + Ajouter un Porteur
+    </button>
+  } @else {
+    <span class="lecture-seule">Lecture seule</span>
+  }
+</header>
+
+@if (erreur(); as e) {
+  <div class="bandeau erreur" role="alert">{{ e }}</div>
+}
+@if (succes(); as s) {
+  <div class="bandeau succes" role="status">{{ s }}</div>
+}
+
+<main class="grille">
+  <section class="panneau carte-panneau" aria-label="Carte du parc">
+    @if (choixPosition()) {
+      <p class="consigne">Cliquez sur la carte pour placer le Porteur.</p>
+    }
+    <app-carte [points]="points()" [selection]="selectionCode()" [choixPosition]="choixPosition()"
+               [positionChoisie]="positionChoisie()" (selectionner)="choisir($event)"
+               (positionCliquee)="positionCliquee($event)" />
+    <div class="legende">
+      @for (s of statuts; track s) {
+        <span><span class="point" [style.background]="couleursStatut[s]"></span>{{ libellesStatut[s] }}</span>
+      }
+    </div>
+  </section>
+
+  <section class="panneau liste-panneau" aria-label="Registre des Porteurs">
+    <div class="outils">
+      <input type="search" placeholder="Rechercher un code ou une ville" aria-label="Rechercher"
+             [value]="recherche()" (input)="recherche.set($any($event.target).value)" />
+      <label class="case">
+        <input type="checkbox" [checked]="inclureRetires()" (change)="inclureRetires.set($any($event.target).checked)" />
+        Afficher les retirés
+      </label>
+    </div>
+
+    <div class="tableau-conteneur">
+      <table>
+        <thead>
+          <tr>
+            <th>Porteur</th>
+            <th>Statut</th>
+            <th class="num">Mise en service</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (f of fichesFiltrees(); track f.code) {
+            <tr [class.choisi]="f.code === selectionCode()" [class.retire]="f.statut === 'RETIRE'"
+                (click)="choisir(f.code)" (keydown.enter)="choisir(f.code)" tabindex="0">
+              <td>
+                <span class="code">{{ f.code }}</span>
+                <span class="discret">{{ f.ville }} · type {{ f.type }}</span>
+              </td>
+              <td><span class="statut" [style.--c]="couleursStatut[f.statut]">{{ libellesStatut[f.statut] }}</span></td>
+              <td class="num">
+                @if (f.miseEnServiceAt) {
+                  {{ f.miseEnServiceAt | date: 'dd/MM/yyyy' }}
+                } @else {
+                  <span class="discret">prévue {{ f.dateMiseEnServicePrevue | date: 'dd/MM/yyyy' }}</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="3" class="vide">
+                @if (!charge()) { Chargement du registre… } @else { Aucun Porteur ne correspond. }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <aside class="panneau fiche-panneau" aria-label="Fiche du Porteur">
+    @if (mode() === 'ajout') {
+      <h2>Nouveau Porteur</h2>
+      <form [formGroup]="formAjout" (ngSubmit)="enregistrerAjout()" novalidate>
+        <label>Code
+          <input formControlName="code" placeholder="TN-SOU-004" autocomplete="off" />
+          @if (invalide(formAjout.controls.code)) {
+            <span class="aide-erreur">3 à 32 caractères : lettres, chiffres, tirets.</span>
+          }
+        </label>
+        <label>Type
+          <select formControlName="type">
+            @for (t of types; track t) {
+              <option [value]="t">{{ libellesType[t] }}</option>
+            }
+          </select>
+        </label>
+        <div class="deux-colonnes">
+          <label>Latitude
+            <input type="number" step="any" formControlName="latitude" placeholder="clic sur la carte" />
+          </label>
+          <label>Longitude
+            <input type="number" step="any" formControlName="longitude" placeholder="clic sur la carte" />
+          </label>
+        </div>
+        @if (invalide(formAjout.controls.latitude) || invalide(formAjout.controls.longitude)) {
+          <span class="aide-erreur">Choisissez la position en cliquant sur la carte.</span>
+        }
+        <label>Ville
+          <input formControlName="ville" list="villes" />
+          @if (invalide(formAjout.controls.ville)) {
+            <span class="aide-erreur">La ville est obligatoire.</span>
+          }
+        </label>
+        <label>Mise en service prévue
+          <input type="date" formControlName="dateMiseEnServicePrevue" />
+        </label>
+        <p class="note">Le Porteur est créé au statut <strong>Planifié</strong> ; il passera <strong>En service</strong> à son premier message.</p>
+        <div class="actions">
+          <button type="submit" class="bouton principal" [disabled]="enCours()">Ajouter</button>
+          <button type="button" class="bouton" (click)="annuler()">Annuler</button>
+        </div>
+      </form>
+    } @else {
+    @if (selection(); as f) {
+      <header class="entete">
+        <div>
+          <h2>{{ f.code }}</h2>
+          <p class="discret">{{ f.ville }} · {{ libellesType[f.type] }}</p>
+        </div>
+        <span class="statut" [style.--c]="couleursStatut[f.statut]">{{ libellesStatut[f.statut] }}</span>
+      </header>
+
+      @switch (mode()) {
+        @case ('modification') {
+          <form [formGroup]="formModification" (ngSubmit)="enregistrerModification(f)" novalidate>
+            <h3>Modifier</h3>
+            <label>Type
+              <select formControlName="type">
+                @for (t of types; track t) {
+                  <option [value]="t">{{ libellesType[t] }}</option>
+                }
+              </select>
+            </label>
+            <label>Mise en service prévue
+              <input type="date" formControlName="dateMiseEnServicePrevue" />
+            </label>
+            @if (correctionPosition()) {
+              <p class="note">Porteur pas encore installé : corrigez sa position en cliquant sur la carte
+                (sans historique de déplacement).</p>
+              <div class="deux-colonnes">
+                <label>Latitude <input type="number" step="any" formControlName="latitude" /></label>
+                <label>Longitude <input type="number" step="any" formControlName="longitude" /></label>
+              </div>
+              <label>Ville
+                <input formControlName="ville" list="villes" />
+                @if (invalide(formModification.controls.ville)) {
+                  <span class="aide-erreur">La ville est obligatoire.</span>
+                }
+              </label>
+              <p class="note">Le code ne change pas.</p>
+            } @else {
+              <p class="note">Le code ne change pas. Le Porteur est installé : pour changer sa position, utilisez
+                « Déplacer » (l'historique est conservé).</p>
+            }
+            <div class="actions">
+              <button type="submit" class="bouton principal" [disabled]="enCours()">Enregistrer</button>
+              <button type="button" class="bouton" (click)="annuler()">Annuler</button>
+            </div>
+          </form>
+        }
+        @case ('deplacement') {
+          <form [formGroup]="formDeplacement" (ngSubmit)="enregistrerDeplacement(f)" novalidate>
+            <h3>Déplacer</h3>
+            <p class="note">Cliquez sur la carte à la nouvelle position.</p>
+            <div class="deux-colonnes">
+              <label>Latitude <input type="number" step="any" formControlName="latitude" /></label>
+              <label>Longitude <input type="number" step="any" formControlName="longitude" /></label>
+            </div>
+            <label>Ville
+              <input formControlName="ville" list="villes" />
+            </label>
+            <label>Motif du déplacement
+              <textarea formControlName="motif" rows="2" placeholder="ex. travaux de voirie"></textarea>
+              @if (invalide(formDeplacement.controls.motif)) {
+                <span class="aide-erreur">Le motif est obligatoire.</span>
+              }
+            </label>
+            <div class="actions">
+              <button type="submit" class="bouton principal" [disabled]="enCours()">Déplacer</button>
+              <button type="button" class="bouton" (click)="annuler()">Annuler</button>
+            </div>
+          </form>
+        }
+        @case ('maintenance') {
+          <form [formGroup]="formMotif" (ngSubmit)="demanderConfirmation()" novalidate>
+            <h3>Mettre en maintenance</h3>
+            <label>Motif
+              <textarea formControlName="motif" rows="2" placeholder="ex. remplacement de la batterie"></textarea>
+              @if (invalide(formMotif.controls.motif)) {
+                <span class="aide-erreur">Le motif est obligatoire.</span>
+              }
+            </label>
+            @if (confirmation()) {
+              <div class="confirmation" role="alertdialog" aria-label="Confirmer la mise en maintenance">
+                <p>Confirmer la mise en maintenance de <strong>{{ f.code }}</strong> ?</p>
+                <div class="actions">
+                  <button type="button" class="bouton alerte" (click)="confirmerMaintenance(f)" [disabled]="enCours()">Confirmer</button>
+                  <button type="button" class="bouton" (click)="confirmation.set(false)">Retour</button>
+                </div>
+              </div>
+            } @else {
+              <div class="actions">
+                <button type="submit" class="bouton alerte">Mettre en maintenance…</button>
+                <button type="button" class="bouton" (click)="annuler()">Annuler</button>
+              </div>
+            }
+          </form>
+        }
+        @case ('retrait') {
+          <form [formGroup]="formMotif" (ngSubmit)="demanderConfirmation()" novalidate>
+            <h3>Retirer du parc</h3>
+            <label>Motif
+              <textarea formControlName="motif" rows="2" placeholder="ex. fin du contrat de concession"></textarea>
+              @if (invalide(formMotif.controls.motif)) {
+                <span class="aide-erreur">Le motif est obligatoire.</span>
+              }
+            </label>
+            @if (confirmation()) {
+              <div class="confirmation danger" role="alertdialog" aria-label="Confirmer le retrait">
+                <p>Retirer <strong>{{ f.code }}</strong> ? Il sera archivé (fiche et historique conservés),
+                  disparaîtra de la supervision et sa télémétrie sera rejetée. <strong>Le retrait est définitif.</strong></p>
+                <div class="actions">
+                  <button type="button" class="bouton danger" (click)="confirmerRetrait(f)" [disabled]="enCours()">Confirmer le retrait</button>
+                  <button type="button" class="bouton" (click)="confirmation.set(false)">Retour</button>
+                </div>
+              </div>
+            } @else {
+              <div class="actions">
+                <button type="submit" class="bouton danger">Retirer…</button>
+                <button type="button" class="bouton" (click)="annuler()">Annuler</button>
+              </div>
+            }
+          </form>
+        }
+        @case ('suppression') {
+          <div class="confirmation danger" role="alertdialog" aria-label="Confirmer la suppression">
+            <p>Supprimer définitivement <strong>{{ f.code }}</strong> ? Réservé aux erreurs de saisie :
+              le Porteur n'a jamais été connecté. Cette action est irréversible.</p>
+            <div class="actions">
+              <button type="button" class="bouton danger" (click)="confirmerSuppression(f)" [disabled]="enCours()">Supprimer</button>
+              <button type="button" class="bouton" (click)="annuler()">Annuler</button>
+            </div>
+          </div>
+        }
+        @default {
+          <dl class="valeurs">
+            <div><dt>Position</dt><dd>{{ f.latitude | number: '1.4-4' }}, {{ f.longitude | number: '1.4-4' }}</dd></div>
+            <div><dt>Mise en service prévue</dt><dd>{{ f.dateMiseEnServicePrevue | date: 'dd/MM/yyyy' }}</dd></div>
+            <div><dt>Premier message</dt>
+              <dd>{{ f.miseEnServiceAt ? (f.miseEnServiceAt | date: 'dd/MM/yyyy HH:mm') : 'jamais connecté' }}</dd></div>
+            <div><dt>Enregistré le</dt><dd>{{ f.creeAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+            @if (f.motifMaintenance) {
+              <div class="large"><dt>Motif de maintenance</dt><dd>{{ f.motifMaintenance }}</dd></div>
+            }
+            @if (f.retireAt) {
+              <div><dt>Retiré le</dt><dd>{{ f.retireAt | date: 'dd/MM/yyyy HH:mm' }}</dd></div>
+              <div><dt>Motif du retrait</dt><dd>{{ f.motifRetrait }}</dd></div>
+            }
+          </dl>
+
+          @if (f.statut !== 'RETIRE' && auth.permissions().gererParc) {
+            <div class="actions actions-fiche">
+              <button type="button" class="bouton" (click)="ouvrirModification(f)">Modifier</button>
+              <button type="button" class="bouton" (click)="ouvrirDeplacement(f)">Déplacer</button>
+              @if (f.statut === 'EN_SERVICE') {
+                <button type="button" class="bouton" (click)="ouvrirMotif('maintenance')">Maintenance</button>
+              }
+              @if (f.statut === 'EN_MAINTENANCE') {
+                <button type="button" class="bouton" (click)="terminerMaintenance(f)" [disabled]="enCours()">Remettre en service</button>
+              }
+              <button type="button" class="bouton danger-texte" (click)="ouvrirMotif('retrait')">Retirer</button>
+              @if (f.supprimable) {
+                <button type="button" class="bouton danger-texte" (click)="ouvrirSuppression()">Supprimer</button>
+              }
+            </div>
+            @if (f.statut === 'PLANIFIE') {
+              <p class="note">La maintenance sera possible une fois le Porteur en service.</p>
+            }
+          }
+        }
+      }
+
+      <h3>Historique des déplacements</h3>
+      @if (deplacements().length === 0) {
+        <p class="discret">Aucun déplacement.</p>
+      } @else {
+        <ol class="historique">
+          @for (d of deplacements(); track d.id) {
+            <li>
+              <span class="date">{{ d.effectueAt | date: 'dd/MM/yyyy HH:mm' }}</span>
+              <span>{{ d.ancienneVille }} → <strong>{{ d.nouvelleVille }}</strong></span>
+              <span class="discret">{{ d.motif }}</span>
+            </li>
+          }
+        </ol>
+      }
+    } @else {
+      <div class="vide-fiche">
+        <p>Sélectionnez un Porteur dans la liste ou sur la carte pour voir sa fiche.</p>
+        @if (auth.permissions().gererParc) {
+          <button type="button" class="bouton principal" (click)="ouvrirAjout()">+ Ajouter un Porteur</button>
+        }
+      </div>
+    }
+    }
+  </aside>
+</main>
+
+<datalist id="villes">
+  @for (v of villes; track v) {
+    <option [value]="v"></option>
+  }
+</datalist>

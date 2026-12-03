@@ -1,0 +1,43 @@
+spring:
+  flyway:
+    enabled: false  # H2 : le schéma vient des entités ; les migrations PostgreSQL sont testées par MigrationsFlywayTest
+  datasource:
+    url: jdbc:h2:mem:campagnes;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS CAMPAGNES
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: campagnes
+        hbm2ddl:
+          create_namespaces: true
+  # pas de broker dans les tests
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+
+campagnes:
+  kafka:
+    enabled: false
+    topic-parc: parc
+    topic-mesures: mesures
+    topic-statuts: statuts
+    topic-alertes: alertes
+  dossier-visuels: ${java.io.tmpdir}/campagnes-tests-visuels
+  diffusion:
+    # la réconciliation est effectivement éteinte : les tests l'appellent directement
+    periode-ms: 3600000
+  fuseau: Africa/Tunis
+  source-heure: SIMULEE
+  # la tâche planifiée est effectivement éteinte : les tests appellent synchroniserDates()
+  periode-dates-ms: 3600000
+  origines-autorisees:
+    - http://localhost:*
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api

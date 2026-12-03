@@ -1,0 +1,266 @@
+:host {
+  display: block;
+}
+
+.barre {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0 0 10px;
+  font-size: 16px;
+}
+
+h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--texte-discret);
+}
+
+.discret {
+  margin: 4px 0 0;
+  color: var(--texte-discret);
+  font-size: 13px;
+}
+
+.actions,
+.periodes,
+.rapport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.actions {
+  gap: 12px;
+}
+
+.champ {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+select,
+button {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--bordure);
+  background: var(--surface);
+  color: var(--texte);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--survol);
+}
+
+button.actif {
+  background: var(--accent);
+  color: var(--accent-fonce);
+  border-color: var(--accent);
+}
+
+.rapport a,
+.tout {
+  font-size: 13px;
+  color: var(--texte);
+}
+
+.message,
+.erreur {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.erreur {
+  color: var(--panne);
+}
+
+.carte-bloc {
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  min-width: 0;
+}
+
+.synthese p {
+  margin: 0 0 6px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.synthese .recommandation {
+  margin: 10px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--bordure);
+  font-size: 14px;
+}
+
+.chiffres {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
+}
+
+.chiffre {
+  margin-bottom: 14px;
+}
+
+.valeur {
+  margin: 6px 0 2px;
+  font-size: 26px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tendance {
+  font-size: 15px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.tendance.bonne {
+  color: var(--ok);
+}
+
+.tendance.mauvaise {
+  color: var(--panne);
+}
+
+.tendance.neutre {
+  color: var(--texte-discret);
+}
+
+.objectif {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.objectif.atteint {
+  color: var(--ok);
+}
+
+.objectif.manque {
+  color: var(--panne);
+}
+
+.explication {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+.grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: 14px;
+}
+
+.carte {
+  display: flex;
+  flex-direction: column;
+}
+
+.carte app-carte {
+  flex: 1;
+  min-height: 380px;
+}
+
+.legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+.pastille {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.graphiques {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: 14px;
+}
+
+.tableau-conteneur {
+  overflow: auto;
+  max-height: 420px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  text-align: left;
+  font-weight: 500;
+  color: var(--texte-discret);
+  font-size: 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bordure);
+}
+
+td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--bordure);
+  vertical-align: middle;
+}
+
+.porteurs tbody tr {
+  cursor: pointer;
+}
+
+tr.choisi {
+  background: var(--survol);
+}
+
+.detail summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.detail[open] summary {
+  margin-bottom: 10px;
+}
+
+.tout {
+  display: inline-block;
+  margin-top: 8px;
+}

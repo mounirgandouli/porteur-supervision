@@ -1,0 +1,87 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: intervention-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/supervision
+    username: supervision
+    password: ${POSTGRES_PASSWORD:}
+  # Le schéma est géré par Flyway (src/main/resources/db/migration) ; Hibernate se contente de le valider.
+  # Une base existante créée par Hibernate est reprise comme version 1 (baseline) puis migrée.
+  flyway:
+    enabled: true
+    schemas: interventions
+    default-schema: interventions
+    create-schemas: true
+    baseline-on-migrate: true
+    baseline-version: "1"
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        # Interventions dans leur propre schéma de la base partagée.
+        default_schema: interventions
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: intervention-service
+      auto-offset-reset: earliest
+    producer:
+      properties:
+        max.block.ms: 5000
+
+interventions:
+  kafka:
+    enabled: true
+    # relu depuis le début à chaque démarrage : registre des Porteurs (inconnu ou RETIRE = pas d'intervention)
+    topic-parc: parc
+    # chaque création ou changement d'intervention (lu par le service Alertes et le simulateur)
+    topic-interventions: interventions
+  # Vérifications faites avec le jeton de l'utilisateur : technicien assigné, alerte et commande liées.
+  # repli quand un Porteur manque au registre (topic « parc » sans son historique) : le service Parc fait foi
+  parc-url: http://localhost:8083
+  utilisateurs-url: http://localhost:8084
+  alertes-url: http://localhost:8082
+  commandes-url: http://localhost:8085
+  origines-autorisees:
+    - http://localhost:*
+    - http://127.0.0.1:*
+  # Fuseau des dates prévues : « aujourd'hui » (règle « pas dans le passé ») est celui de Tunis, pas celui du serveur.
+  fuseau: Africa/Tunis
+  # Suivi des équipements : domaines contrôlables et seuils de recommandation de remplacement
+  # (depuis la dernière pose : N signalements, ou M « réparation nécessaire »).
+  equipements:
+    seuil-signalements: 3
+    seuil-reparations: 2
+    domaines: [ENERGIE, RESEAU, ECRAN, METEO]
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9086}
+  metrics:
+    tags:
+      application: intervention-service
+
+# Jetons Keycloak (BF1). Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI) ;
+# l'émetteur reste l'URL publique, celle que voit le navigateur.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+# Documentation OpenAPI (BNF5) : JSON seulement (GET /v3/api-docs, ADMIN), pas d'interface Swagger.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    path: /v3/api-docs

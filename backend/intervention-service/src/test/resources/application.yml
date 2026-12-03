@@ -1,0 +1,35 @@
+spring:
+  flyway:
+    enabled: false  # H2 : le schéma vient des entités ; les migrations PostgreSQL sont testées par MigrationsFlywayTest
+  datasource:
+    url: jdbc:h2:mem:interventions;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS INTERVENTIONS
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: interventions
+        hbm2ddl:
+          create_namespaces: true
+
+interventions:
+  kafka:
+    # pas de broker : les tests appellent appliquerEvenementParc(), Faux.Publicateur capture les publications
+    enabled: false
+    topic-parc: parc
+    topic-interventions: interventions
+  parc-url: http://localhost:1
+  utilisateurs-url: http://localhost:1
+  alertes-url: http://localhost:1
+  commandes-url: http://localhost:1
+  origines-autorisees:
+    - http://localhost:*
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api

@@ -1,0 +1,74 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: alert-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/supervision
+    username: supervision
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    # Version 1 : schéma généré par Hibernate. Prévu : migrations Flyway.
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        # Tables des alertes dans leur propre schéma de la base partagée.
+        default_schema: alertes
+        hbm2ddl:
+          create_namespaces: true
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: alert-service
+      # Premier démarrage : on part des mesures récentes, pas de tout l'historique.
+      # Ensuite on reprend aux offsets validés (le topic parc, lui, est relu en entier par AbonneParc).
+      auto-offset-reset: latest
+    producer:
+      properties:
+        max.block.ms: 5000
+
+alertes:
+  kafka:
+    enabled: true
+    topic-mesures: mesures
+    topic-statuts: statuts
+    topic-parc: parc
+    topic-alertes: alertes
+    # fin des interventions (BF7) : l'alerte liée est résolue quand le problème a disparu
+    topic-interventions: interventions
+    # prédictions de l'IA (BF8) : alertes préventives
+    topic-predictions: predictions
+  # API REST et WebSocket : frontend en dev (ng serve) ou derrière nginx
+  origines-autorisees:
+    - http://localhost:*
+    - http://127.0.0.1:*
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9082}
+  metrics:
+    tags:
+      application: alert-service
+
+# Jetons Keycloak (BF1). Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI) ;
+# l'émetteur reste l'URL publique, celle que voit le navigateur.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+# Documentation OpenAPI (BNF5) : JSON seulement (GET /v3/api-docs, ADMIN), pas d'interface Swagger.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    path: /v3/api-docs

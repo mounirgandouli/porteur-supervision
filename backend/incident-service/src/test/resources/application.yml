@@ -1,0 +1,45 @@
+spring:
+  flyway:
+    enabled: false  # H2 : le schéma vient des entités ; les migrations PostgreSQL sont testées par MigrationsFlywayTest
+  datasource:
+    url: jdbc:h2:mem:incidents;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS INCIDENTS
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: incidents
+        hbm2ddl:
+          create_namespaces: true
+
+incidents:
+  kafka:
+    # pas de broker : les tests appellent le service directement, PublicateurMemoire capture les publications
+    enabled: false
+    topic-alertes: alertes
+    topic-interventions: interventions
+    topic-incidents: incidents
+    topic-campagnes: campagnes
+  delai-cloture: PT24H
+  # la tâche planifiée est effectivement éteinte : les tests appellent cloturerEchus()
+  periode-cloture-ms: 3600000
+  periode-escalade-ms: 3600000
+  utilisateurs-url: http://localhost:1
+  keycloak:
+    token-uri: http://localhost:1/token
+    client-id: incident-service
+    client-secret: secret-de-test
+  courriel:
+    actif: false
+    tentatives-max: 3
+  origines-autorisees:
+    - http://localhost:*
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api

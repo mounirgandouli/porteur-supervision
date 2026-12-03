@@ -1,0 +1,312 @@
+:host {
+  display: block;
+}
+
+.barre {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.sous-titre,
+.maj {
+  margin: 4px 0 0;
+  color: var(--texte-discret);
+  font-size: 13px;
+}
+
+.maj {
+  font-variant-numeric: tabular-nums;
+}
+
+.horloges {
+  text-align: right;
+}
+
+.heure-simulee {
+  margin: 0;
+  font-size: 14px;
+  color: var(--texte-discret);
+}
+
+.heure-simulee strong {
+  font-size: 18px;
+  color: var(--texte);
+  font-variant-numeric: tabular-nums;
+}
+
+.erreur {
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--panne) 10%, transparent);
+  color: var(--panne);
+  font-size: 14px;
+}
+
+/* Tuiles d'indicateurs */
+.tuiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.tuile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.tuile-alerte {
+  border-color: color-mix(in srgb, var(--alerte) 45%, var(--bordure));
+}
+
+.tuile-libelle {
+  font-size: 12px;
+  color: var(--texte-discret);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tuile-valeur {
+  font-size: 28px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.tuile-detail {
+  font-size: 13px;
+  color: var(--texte-discret);
+}
+
+.point {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+
+/* Grille principale : carte | liste | détail */
+.grille {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.grille.avec-detail {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(300px, 0.8fr);
+}
+
+.panneau {
+  box-shadow: var(--ombre-carte);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px;
+  min-height: 520px;
+}
+
+.demo-globale { min-height: 0; margin-bottom: 12px; }
+.demo-globale h2 { margin: 0; font-size: 16px; }
+.options-demo-globale, .choix-pannes, .actions-demo-globale { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; align-items: center; }
+.options-demo-globale label { display: flex; align-items: center; gap: 6px; color: var(--texte-discret); font-size: 13px; }
+.options-demo-globale select { font: inherit; color: var(--texte); background: var(--surface); border: 1px solid var(--bordure); border-radius: 6px; padding: 6px; }
+.choix-pannes label { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.actions-demo-globale button { font: inherit; padding: 7px 11px; border-radius: 6px; border: 1px solid var(--bordure); background: var(--accent); color: var(--accent-fonce); font-weight: 600; cursor: pointer; }
+.actions-demo-globale button.restaurer { background: transparent; color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--bordure)); }
+.actions-demo-globale button:disabled { opacity: .5; cursor: default; }
+.retour-demo-globale { margin: 10px 0 0; color: var(--ok); font-size: 13px; }
+.retour-demo-globale.erreur { color: var(--panne); }
+.panne-simulee { display: inline-block; margin: 4px 0 0 5px; padding: 2px 6px; border-radius: 999px; color: var(--panne); background: color-mix(in srgb, var(--panne) 12%, transparent); font-size: 10px; font-weight: 600; }
+
+.alertes-panneau {
+  min-height: 0;
+  margin-bottom: 12px;
+  scroll-margin-top: 12px;
+}
+
+.carte-panneau {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.carte-panneau app-carte {
+  flex: 1;
+}
+
+.legende {
+  display: flex;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+.liste-panneau {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.filtres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filtres button {
+  border: 1px solid var(--bordure);
+  background: transparent;
+  color: var(--texte);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.filtres button.actif {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fonce);
+}
+
+.compte {
+  margin-left: 4px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
+.tableau-conteneur {
+  overflow: auto;
+  max-height: 560px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  text-align: left;
+  font-weight: 500;
+  color: var(--texte-discret);
+  font-size: 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bordure);
+}
+
+td {
+  padding: 8px;
+  border-bottom: 1px solid var(--bordure);
+  vertical-align: middle;
+}
+
+tbody tr {
+  cursor: pointer;
+}
+
+tbody tr:hover,
+tbody tr:focus-visible {
+  background: var(--survol);
+  outline: none;
+}
+
+tbody tr.choisi {
+  background: var(--survol);
+  box-shadow: inset 3px 0 0 var(--texte);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.code {
+  display: block;
+  font-weight: 600;
+}
+
+.ville {
+  display: block;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+.statut {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c);
+  background: color-mix(in srgb, var(--c) 15%, transparent); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent);
+  white-space: nowrap;
+}
+
+.jauge {
+  display: inline-block;
+  width: 44px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 3px;
+  background: var(--bordure);
+  vertical-align: middle;
+  overflow: hidden;
+}
+
+.jauge-remplie {
+  display: block;
+  height: 100%;
+  background: var(--ok);
+}
+
+.jauge-remplie.faible {
+  background: var(--alerte);
+}
+
+.vide {
+  text-align: center;
+  color: var(--texte-discret);
+  padding: 40px 8px;
+}
+
+@media (max-width: 1100px) {
+  .tuiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grille,
+  .grille.avec-detail {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Mode économie (commande à distance) */
+.economie { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: 11px; font-weight: 600;
+            color: #2dd4bf; background: color-mix(in srgb, #2dd4bf 15%, transparent); }
+
+/* Porteurs à risque (IA, BF8) */
+.risques-panneau { margin-bottom: 16px; }

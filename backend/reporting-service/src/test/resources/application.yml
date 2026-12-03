@@ -1,0 +1,50 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:rapports;DB_CLOSE_DELAY=-1;INIT=CREATE SCHEMA IF NOT EXISTS RAPPORTS
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    properties:
+      hibernate:
+        default_schema: rapports
+        hbm2ddl:
+          create_namespaces: true
+
+rapports:
+  fuseau: Africa/Tunis
+  intervalle-attendu: 5s
+  seuils:
+    batterie-faible-pct: 20
+    debit-faible-mbps: 5
+  objectifs:
+    disponibilite-ecrans-pct: 98
+    porteurs-connectes-pct: 98
+    debit-moyen-mbps: 20
+    batterie-moyenne-pct: 50
+    bilan-kwh: 0
+    capteurs-actifs-pct: 100
+    donnees-recues-pct: 95
+    acquittement-min: 15
+    reussite-commandes-pct: 90
+  capacites-batterie-wh:
+    A: 3000
+    B: 2600
+    C: 2000
+    D: 1200
+  hebdomadaires:
+    # les tests appellent RapportsHebdomadaires directement
+    auto: false
+  kafka:
+    # pas de broker : les tests passent les messages JSON à IngestionService
+    enabled: false
+  origines-autorisees:
+    - http://localhost:*
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api

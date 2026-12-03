@@ -1,0 +1,5 @@
+# Les scripts exécutés dans les conteneurs Linux doivent garder des fins de ligne LF, même sous Windows.
+*.sh text eol=lf
+infra/mosquitto/*.py text eol=lf
+infra/mosquitto/*.json text eol=lf
+infra/keycloak/*.py text eol=lf

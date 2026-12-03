@@ -1,0 +1,27 @@
+name: porteur-mqtt-verification
+services:
+  initialisation:
+    image: python:3.12-alpine
+    entrypoint: ["python", "/initialiser.py"]
+    environment:
+      MQTT_PARC_MOT_DE_PASSE: ${MQTT_PARC_MOT_DE_PASSE:?}
+      MQTT_TELEMETRIE_MOT_DE_PASSE: ${MQTT_TELEMETRIE_MOT_DE_PASSE:?}
+      MQTT_COMMANDES_MOT_DE_PASSE: ${MQTT_COMMANDES_MOT_DE_PASSE:?}
+      MQTT_SIMULATEUR_MOT_DE_PASSE: ${MQTT_SIMULATEUR_MOT_DE_PASSE:?}
+      MQTT_TLS_REQUIS: "false"  # broker d'essai en TCP clair, lié à 127.0.0.1
+    volumes:
+      - ./initialiser.py:/initialiser.py:ro
+      - ./roles.json:/roles.json:ro
+      - donnees:/mosquitto/data
+  broker:
+    image: eclipse-mosquitto@sha256:860aeb5d63ce509508f6dcfb2bc8a1c1dd2bc60555b562b45ce90e52d8dabb0f
+    depends_on:
+      initialisation:
+        condition: service_completed_successfully
+    volumes:
+      - ./mosquitto-test.conf:/mosquitto/config/mosquitto.conf:ro
+      - donnees:/mosquitto/data
+    ports:
+      - "127.0.0.1:18884:1883"
+volumes:
+  donnees:

@@ -1,0 +1,258 @@
+:host {
+  display: block;
+}
+
+.barre {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.sous-titre {
+  margin: 4px 0 0;
+  color: var(--texte-discret);
+  font-size: 13px;
+}
+
+.discret {
+  display: block;
+  color: var(--texte-discret);
+  font-size: 12px;
+}
+
+.bandeau {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.bandeau.erreur {
+  background: color-mix(in srgb, var(--panne) 10%, transparent);
+  color: var(--panne);
+}
+
+.bandeau.succes {
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  color: var(--ok);
+}
+
+.mot-de-passe {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--alerte) 45%, var(--bordure));
+  background: color-mix(in srgb, var(--alerte) 8%, var(--surface));
+}
+
+.mot-de-passe p {
+  margin: 0 0 6px;
+}
+
+.secret {
+  font-size: 16px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  user-select: all;
+}
+
+.panneau {
+  box-shadow: var(--ombre-carte);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.grille-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px 14px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+input,
+select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--texte);
+  background: var(--champ);
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+
+input.ng-invalid.ng-touched {
+  border-color: var(--panne);
+}
+
+.aide-erreur {
+  color: var(--panne);
+  font-size: 12px;
+}
+
+.note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+.actions,
+.actions-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.actions-ligne {
+  justify-content: flex-end;
+}
+
+.tableau-conteneur {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--texte-discret);
+  font-size: 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bordure);
+}
+
+td {
+  padding: 8px;
+  border-bottom: 1px solid var(--bordure);
+  vertical-align: middle;
+}
+
+tr.inactif td {
+  color: var(--texte-discret);
+}
+
+.code {
+  font-weight: 600;
+}
+
+.moi {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--survol);
+  color: var(--texte-discret);
+}
+
+.statut {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texte-discret);
+  background: var(--survol);
+}
+
+.statut.actif {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+
+.edition {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.question {
+  font-size: 12px;
+}
+
+.vide {
+  text-align: center;
+  color: var(--texte-discret);
+  padding: 32px 8px;
+}
+
+.bouton {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--bordure);
+  background: var(--surface);
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.bouton:hover:not(:disabled) {
+  background: var(--survol);
+}
+
+.bouton:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.bouton.principal {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fonce); font-weight: 600;
+}
+
+.bouton.danger {
+  background: var(--panne);
+  border-color: var(--panne);
+  color: var(--accent-fonce);
+}
+
+.bouton.danger-texte {
+  color: var(--panne);
+}
+
+@media (max-width: 700px) {
+  .barre {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

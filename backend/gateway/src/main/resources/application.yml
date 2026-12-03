@@ -1,0 +1,166 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+  cloud:
+    gateway:
+      routes:
+        # Documentation OpenAPI (BNF5) : /api/docs/<service> ; l'authentification est vérifiée ici, le rôle ADMIN par chaque service.
+        - id: docs-parc
+          uri: ${services.parc-url}
+          predicates:
+            - Path=/api/docs/parc
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-telemetrie
+          uri: ${services.telemetrie-url}
+          predicates:
+            - Path=/api/docs/telemetrie
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-alertes
+          uri: ${services.alertes-url}
+          predicates:
+            - Path=/api/docs/alertes
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-utilisateurs
+          uri: ${services.utilisateurs-url}
+          predicates:
+            - Path=/api/docs/utilisateurs
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-commandes
+          uri: ${services.commandes-url}
+          predicates:
+            - Path=/api/docs/commandes
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-interventions
+          uri: ${services.interventions-url}
+          predicates:
+            - Path=/api/docs/interventions
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-rapports
+          uri: ${services.rapports-url}
+          predicates:
+            - Path=/api/docs/rapports
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-incidents
+          uri: ${services.incidents-url}
+          predicates:
+            - Path=/api/docs/incidents
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-campagnes
+          uri: ${services.campagnes-url}
+          predicates:
+            - Path=/api/docs/campagnes
+          filters:
+            - SetPath=/v3/api-docs
+        - id: docs-ia
+          uri: ${services.ia-url}
+          predicates:
+            - Path=/api/docs/ia
+          filters:
+            - SetPath=/api/ia/openapi.json
+        # L'ordre compte : les préfixes précis avant /api/** (service Télémétrie).
+        - id: parc
+          uri: ${services.parc-url}
+          predicates:
+            - Path=/api/parc/**
+        - id: alertes
+          uri: ${services.alertes-url}
+          predicates:
+            - Path=/api/alertes/**,/api/regles/**
+        # Gestion des comptes (ADMIN) : service Utilisateurs, qui passe par l'API d'administration de Keycloak.
+        - id: utilisateurs
+          uri: ${services.utilisateurs-url}
+          predicates:
+            - Path=/api/utilisateurs/**
+        # Rapports et tableau de bord de la Direction (BF10)
+        - id: rapports
+          uri: ${services.rapports-url}
+          predicates:
+            - Path=/api/rapports/**
+        # IA prédictive (BF8) : service Python (FastAPI)
+        - id: ia
+          uri: ${services.ia-url}
+          predicates:
+            - Path=/api/ia/**
+        # Interventions des techniciens (BF7)
+        - id: interventions
+          uri: ${services.interventions-url}
+          predicates:
+            - Path=/api/interventions/**
+        # Incidents, SLA et escalade (BF11)
+        - id: incidents
+          uri: ${services.incidents-url}
+          predicates:
+            - Path=/api/incidents/**
+        # Annonceurs et campagnes d'affichage TPUB (BF12)
+        - id: campagnes
+          uri: ${services.campagnes-url}
+          predicates:
+            - Path=/api/annonceurs/**,/api/campagnes/**
+        # Commandes à distance (BF6) et leur suivi en temps réel (/ws/commandes, avant /ws/** des alertes).
+        - id: commandes
+          uri: ${services.commandes-url}
+          predicates:
+            - Path=/api/commandes/**
+        - id: commandes-websocket
+          uri: ${services.commandes-url}
+          predicates:
+            - Path=/ws/commandes/**
+        # Notifications d'incidents en temps réel (/ws/incidents, avant /ws/** des alertes).
+        - id: incidents-websocket
+          uri: ${services.incidents-url}
+          predicates:
+            - Path=/ws/incidents/**
+        # WebSocket STOMP des alertes : la gateway relaie la connexion (« Upgrade ») vers le service Alertes.
+        - id: alertes-websocket
+          uri: ${services.alertes-url}
+          predicates:
+            - Path=/ws/**
+        - id: telemetrie
+          uri: ${services.telemetrie-url}
+          order: 10
+          predicates:
+            - Path=/api/**
+
+# Adresses des services (en Docker : http://parc-service:8083, etc.)
+services:
+  parc-url: http://localhost:8083
+  telemetrie-url: http://localhost:8081
+  alertes-url: http://localhost:8082
+  utilisateurs-url: http://localhost:8084
+  commandes-url: http://localhost:8085
+  interventions-url: http://localhost:8086
+  rapports-url: http://localhost:8087
+  ia-url: http://localhost:8088
+  incidents-url: http://localhost:8089
+  campagnes-url: http://localhost:8091
+
+# Jetons Keycloak. Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI) ;
+# l'émetteur reste l'URL publique, celle que voit le navigateur.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9080}
+  metrics:
+    tags:
+      application: gateway

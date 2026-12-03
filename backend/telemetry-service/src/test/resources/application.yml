@@ -1,0 +1,42 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:supervision;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+
+mqtt:
+  enabled: false
+  broker-url: tcp://localhost:1883
+  client-id: test
+  topic-telemetrie: porteurs/+/telemetry
+  topic-pannes: simulateur/pannes
+  qos: 1
+
+parc:
+  kafka:
+    # pas de broker : les événements du parc sont appliqués à la main via RegistreParcService
+    enabled: false
+    topic: parc
+
+supervision:
+  delai-hors-ligne: 30s
+  # très long : dans les tests on déclenche la détection à la main
+  verification-hors-ligne-ms: 3600000
+  kafka:
+    # pas de broker : mesures et statuts sont capturés par PublicateurSupervisionMemoire
+    enabled: false
+    topic-mesures: mesures
+    topic-statuts: statuts
+    topic-alertes: alertes
+  cors-origines:
+    - http://localhost:4200
+
+# Les tests fabriquent leurs jetons (spring-security-test) : le décodeur n'appelle jamais Keycloak.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:1/certs
+  audience: supervision-api

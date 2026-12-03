@@ -1,0 +1,239 @@
+:host {
+  display: block;
+}
+
+.barre {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 20px 0 10px;
+  font-size: 16px;
+}
+
+.sous-titre,
+.discret {
+  margin: 4px 0 0;
+  color: var(--texte-discret);
+  font-size: 13px;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bouton,
+button {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fonce);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bouton.secondaire,
+button.secondaire {
+  background: transparent;
+  color: var(--accent);
+}
+
+button.danger {
+  border-color: var(--panne);
+  background: transparent;
+  color: var(--panne);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bandeau {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.bandeau.erreur {
+  background: color-mix(in srgb, var(--panne) 10%, transparent);
+  color: var(--panne);
+}
+
+.bandeau.succes {
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+  color: var(--ok);
+}
+
+.bandeau.alerte {
+  background: color-mix(in srgb, var(--alerte) 15%, transparent);
+  color: var(--alerte);
+}
+
+.filtres {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--texte-discret);
+}
+
+input,
+select {
+  padding: 7px 10px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  font-size: 14px;
+  background: var(--fond-carte);
+  color: inherit;
+}
+
+.tableau {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.tableau th,
+.tableau td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--bordure);
+  text-align: left;
+}
+
+.vide {
+  padding: 24px;
+  text-align: center;
+  color: var(--texte-discret);
+}
+
+.statut {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--texte-discret) 15%, transparent);
+}
+
+.statut[data-statut='EN_COURS'] {
+  background: color-mix(in srgb, var(--ok) 18%, transparent);
+  color: var(--ok);
+}
+
+.statut[data-statut='SUSPENDUE'] {
+  background: color-mix(in srgb, var(--alerte) 18%, transparent);
+  color: var(--alerte);
+}
+
+.statut[data-statut='PLANIFIEE'] {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+}
+
+h3 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+}
+
+.formulaire {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 720px;
+}
+
+fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ligne {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+label.case {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+}
+
+.visuel {
+  display: block;
+  max-width: 420px;
+  width: 100%;
+  margin: 10px 0 4px;
+  border-radius: 8px;
+  border: 1px solid var(--bordure);
+}
+
+.liste-ecrans {
+  margin: 6px 0;
+  padding-left: 20px;
+  font-size: 13px;
+  columns: 2;
+}
+
+.chiffres {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+
+.chiffres div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+}
+
+.chiffres span {
+  font-size: 12px;
+  color: var(--texte-discret);
+}
+
+.chiffres strong {
+  font-size: 18px;
+}
+
+@media (max-width: 640px) {
+  .liste-ecrans {
+    columns: 1;
+  }
+}

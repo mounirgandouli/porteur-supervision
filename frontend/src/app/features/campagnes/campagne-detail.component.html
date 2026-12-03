@@ -1,0 +1,226 @@
+<div class="barre">
+  <div>
+    <h1>{{ campagne() ? campagne()!.titre : 'Nouvelle campagne' }}</h1>
+    @if (campagne(); as c) {
+      <p class="sous-titre">
+        <span class="statut" [attr.data-statut]="c.statut">{{ c.statutLibelle }}</span>
+        · Annonceur : {{ c.annonceurNom }}
+      </p>
+    } @else {
+      <p class="sous-titre">Renseignez la campagne, enregistrez le brouillon, ajoutez le visuel puis validez.</p>
+    }
+  </div>
+  <a class="bouton secondaire" routerLink="/campagnes">Retour aux campagnes</a>
+</div>
+
+@if (erreur(); as e) {
+  <div class="bandeau erreur" role="alert">{{ e }}</div>
+}
+@if (succes(); as s) {
+  <div class="bandeau succes" role="status">{{ s }}</div>
+}
+
+@if (conflits().length > 0) {
+  <section class="bandeau alerte" aria-label="Conflits de diffusion">
+    <strong>Conflits de diffusion</strong> : un autre écran est déjà pris au même créneau.
+    <ul>
+      @for (k of conflits(); track k.campagneId) {
+        <li>« {{ k.titre }} » — écrans concernés : {{ k.ecrans.join(', ') }} — créneaux : {{ k.creneaux.join(' ; ') }}</li>
+      }
+    </ul>
+    Ajustez les créneaux, les dates ou le ciblage, puis vérifiez à nouveau.
+  </section>
+}
+
+<form class="formulaire" (ngSubmit)="enregistrer()">
+  <fieldset [disabled]="!modifiable()">
+    <label>Annonceur
+      <select name="annonceur" [(ngModel)]="annonceurId" required>
+        <option [ngValue]="null" disabled>Choisir un annonceur</option>
+        @for (a of annonceurs(); track a.id) {
+          <option [ngValue]="a.id">{{ a.nom }}</option>
+        }
+        @if (campagne(); as c) {
+          @if (!annonceurConnu(c.annonceurId)) {
+            <option [ngValue]="c.annonceurId">{{ c.annonceurNom }}</option>
+          }
+        }
+      </select>
+    </label>
+    <label>Titre de la campagne
+      <input name="titre" [(ngModel)]="titre" required minlength="3" maxlength="120" />
+    </label>
+    <div class="ligne">
+      <label>Date de début
+        <input name="debut" type="date" [(ngModel)]="dateDebut" required />
+      </label>
+      <label>Date de fin
+        <input name="fin" type="date" [(ngModel)]="dateFin" required />
+      </label>
+    </div>
+
+    <h2>Créneaux horaires quotidiens</h2>
+    <p class="discret">Heures de diffusion (simulées avec le simulateur) ; un créneau dure 15 minutes au moins et peut franchir minuit.</p>
+    @for (cr of creneaux; track $index; let i = $index) {
+      <div class="ligne">
+        <label>Début
+          <input type="time" [name]="'cd' + i" [(ngModel)]="cr.debut" required />
+        </label>
+        <label>Fin
+          <input type="time" [name]="'cf' + i" [(ngModel)]="cr.fin" required />
+        </label>
+        @if (modifiable() && creneaux.length > 1) {
+          <button type="button" class="secondaire" (click)="retirerCreneau(i)">Retirer ce créneau</button>
+        }
+      </div>
+    }
+    @if (modifiable()) {
+      <button type="button" class="secondaire" (click)="ajouterCreneau()">Ajouter un créneau</button>
+    }
+
+    <h2>Ciblage des écrans</h2>
+    <p class="discret">Les écrans correspondant à l'un des critères sont retenus (types A, B ou C ; le type D n'a pas d'écran). La liste est figée à la validation.</p>
+    <label>Villes (séparées par des virgules)
+      <input name="villes" [(ngModel)]="villesTexte" placeholder="Ex. Tunis, Sfax" />
+    </label>
+    <div class="ligne">
+      <label class="case"><input type="checkbox" name="ta" [(ngModel)]="typeA" /> Type A (écran 360°)</label>
+      <label class="case"><input type="checkbox" name="tb" [(ngModel)]="typeB" /> Type B (double écran)</label>
+      <label class="case"><input type="checkbox" name="tc" [(ngModel)]="typeC" /> Type C (écran simple)</label>
+    </div>
+    <label>Porteurs (codes séparés par des virgules)
+      <input name="porteurs" [(ngModel)]="porteursTexte" placeholder="Ex. TN-TUN-001, TN-SFX-002" />
+    </label>
+  </fieldset>
+
+  @if (modifiable()) {
+    <div class="actions">
+      <button type="submit" [disabled]="occupe()">{{ nouvelle() ? 'Enregistrer le brouillon' : 'Enregistrer les modifications' }}</button>
+    </div>
+  }
+</form>
+
+@if (campagne(); as c) {
+  <h2>Visuel de la campagne</h2>
+  @if (modifiable()) {
+    <label>Visuel de la campagne (PNG ou JPEG, 5 Mo au plus, 640 × 360 pixels au minimum)
+      <input type="file" accept="image/png,image/jpeg" (change)="televerser($event)" />
+    </label>
+  }
+  @if (visuelUrl(); as url) {
+    <img class="visuel" [src]="url" alt="Visuel de la campagne {{ c.titre }}" />
+    @if (c.visuel; as v) {
+      <p class="discret">{{ v.nomOrigine }} — {{ v.largeur }} × {{ v.hauteur }} pixels — {{ v.taille / 1024 | number: '1.0-0' }} Ko</p>
+    }
+  } @else if (!c.avecVisuel) {
+    <p class="discret">Aucun visuel pour le moment.</p>
+  }
+
+  <h2>Écrans de la campagne</h2>
+  @if (c.statut === 'BROUILLON') {
+    <button type="button" class="secondaire" (click)="verifier()" [disabled]="occupe()">Vérifier les conflits</button>
+    @if (apercu(); as a) {
+      <p class="discret">{{ a.ecrans.length }} écran(s) seraient figés à la validation :
+        {{ a.ecrans.length === 0 ? 'aucun écran ne correspond au ciblage' : '' }}</p>
+      <ul class="liste-ecrans">
+        @for (e of a.ecrans; track e.code) {
+          <li>{{ e.code }} — {{ e.ville }} (type {{ e.type }})</li>
+        }
+      </ul>
+    }
+  } @else {
+    <p class="discret">Liste figée à la validation : {{ c.ecrans.length }} écran(s). Un Porteur ajouté ensuite n'y entre pas sans repasser la campagne en brouillon.</p>
+    <ul class="liste-ecrans">
+      @for (code of c.ecrans; track code) {
+        <li>{{ code }}</li>
+      }
+    </ul>
+  }
+
+  @if (peutGerer()) {
+    <h2>Actions</h2>
+    <div class="actions">
+      @if (c.statut === 'BROUILLON') {
+        <button type="button" (click)="valider()" [disabled]="occupe() || !c.avecVisuel">Valider la campagne</button>
+        <button type="button" class="danger" (click)="supprimer()" [disabled]="occupe()">Supprimer le brouillon</button>
+      }
+      @if (c.statut === 'PLANIFIEE' || c.statut === 'EN_COURS') {
+        <button type="button" class="secondaire" (click)="suspendre()" [disabled]="occupe()">Suspendre</button>
+      }
+      @if (c.statut === 'PLANIFIEE' || c.statut === 'SUSPENDUE') {
+        <button type="button" class="secondaire" (click)="repasserEnBrouillon()" [disabled]="occupe()">Repasser en brouillon</button>
+      }
+      @if (c.statut === 'SUSPENDUE') {
+        <button type="button" (click)="reprendre()" [disabled]="occupe()">Reprendre</button>
+      }
+    </div>
+    @if (c.statut === 'EN_COURS') {
+      <div class="ligne">
+        <label>Prolonger jusqu'au
+          <input type="date" name="prolongation" [(ngModel)]="nouvelleFin" />
+        </label>
+        <button type="button" class="secondaire" (click)="prolonger()" [disabled]="occupe() || !nouvelleFin">Prolonger la campagne</button>
+      </div>
+    }
+  }
+
+  @if (resultats(); as r) {
+    <h2>Résultats de diffusion</h2>
+    <p class="discret">{{ r.noteHeures }}</p>
+    <div class="chiffres">
+      <div><span>Heures prévues</span><strong>{{ r.heuresPrevues | number: '1.0-2' }} h</strong></div>
+      <div><span>Heures diffusées</span><strong>{{ r.heuresDiffusees | number: '1.0-2' }} h</strong></div>
+      <div><span>Taux de diffusion</span><strong>{{ r.tauxDiffusionPct | number: '1.0-1' }} %</strong></div>
+      <div><span>Audience estimée</span><strong>{{ r.audienceEstimee | number: '1.0-1' }}</strong></div>
+      <div><span>Interruptions</span><strong>{{ r.interruptions.length }}</strong></div>
+    </div>
+    <button type="button" (click)="telechargerRapport()" [disabled]="occupe()">Télécharger le rapport PDF</button>
+
+    <h3>Par ville</h3>
+    <table class="tableau">
+      <thead><tr><th>Ville</th><th>Écrans</th><th>Heures prévues</th><th>Heures diffusées</th><th>Taux</th><th>Audience estimée</th></tr></thead>
+      <tbody>
+        @for (v of r.villes; track v.ville) {
+          <tr>
+            <td>{{ v.ville }}</td><td>{{ v.ecrans }}</td><td>{{ v.heuresPrevues | number: '1.0-2' }}</td>
+            <td>{{ v.heuresDiffusees | number: '1.0-2' }}</td><td>{{ v.tauxDiffusionPct | number: '1.0-1' }} %</td>
+            <td>{{ v.audienceEstimee | number: '1.0-1' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+
+    <h3>Par écran</h3>
+    <table class="tableau">
+      <thead><tr><th>Écran</th><th>Ville</th><th>Heures prévues</th><th>Heures diffusées</th><th>Taux</th><th>Interruptions</th><th>Heures perdues</th></tr></thead>
+      <tbody>
+        @for (e of r.ecrans; track e.code) {
+          <tr>
+            <td>{{ e.code }}</td><td>{{ e.ville }}</td><td>{{ e.heuresPrevues | number: '1.0-2' }}</td>
+            <td>{{ e.heuresDiffusees | number: '1.0-2' }}</td><td>{{ e.tauxDiffusionPct | number: '1.0-1' }} %</td>
+            <td>{{ e.interruptions }}</td><td>{{ causes(e) }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+
+    <h3>Interruptions</h3>
+    @if (r.interruptions.length === 0) {
+      <p class="discret">Aucune interruption enregistrée.</p>
+    } @else {
+      <table class="tableau">
+        <thead><tr><th>Écran</th><th>Ville</th><th>Cause</th><th>Début</th><th>Fin</th><th>Durée</th></tr></thead>
+        <tbody>
+          @for (i of r.interruptions; track i.debut + i.porteurCode) {
+            <tr>
+              <td>{{ i.porteurCode }}</td><td>{{ i.ville }}</td><td>{{ i.causeLibelle }}</td>
+              <td>{{ i.debut | date: 'dd/MM/yyyy HH:mm:ss' }}</td>
+              <td>{{ i.fin ? (i.fin | date: 'dd/MM/yyyy HH:mm:ss') : 'en cours' }}</td>
+              <td>{{ i.dureeSimuleeMin ? (i.dureeSimuleeMin | number: '1.0-1') + ' min' : '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+  }
+}

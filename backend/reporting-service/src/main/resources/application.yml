@@ -1,0 +1,91 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: reporting-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/supervision
+    username: supervision
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    # Version 1 : schéma généré par Hibernate. Prévu : migrations Flyway.
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        # Agrégats des rapports dans leur propre schéma : aucune lecture des tables des autres services.
+        default_schema: rapports
+        hbm2ddl:
+          create_namespaces: true
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: reporting-service
+      # Premier démarrage : on relit tout l'historique gardé par Kafka (7 jours), puis offsets validés.
+      auto-offset-reset: earliest
+      max-poll-records: 500
+
+rapports:
+  # « Aujourd'hui », les jours des graphiques et les rapports hebdomadaires (lundi 6 h) sont comptés dans ce fuseau.
+  fuseau: Africa/Tunis
+  # un Porteur envoie une mesure toutes les 5 s (simulateur) : base du taux de réception des données (TDC)
+  intervalle-attendu: 5s
+  seuils:
+    batterie-faible-pct: 20
+    debit-faible-mbps: 5
+  # objectifs affichés dans les espaces filiales (chiffres clés)
+  objectifs:
+    disponibilite-ecrans-pct: 98
+    porteurs-connectes-pct: 98
+    debit-moyen-mbps: 20
+    batterie-moyenne-pct: 50
+    bilan-kwh: 0
+    capteurs-actifs-pct: 100
+    donnees-recues-pct: 95
+    acquittement-min: 15
+    reussite-commandes-pct: 90
+  # même capacité que le simulateur (TypePorteur) : autonomie estimée
+  capacites-batterie-wh:
+    A: 3000
+    B: 2600
+    C: 2000
+    D: 1200
+  hebdomadaires:
+    # lundi 6 h + rattrapage horaire ; le premier attend la relecture de Kafka au démarrage
+    auto: true
+    # durée ISO-8601 (exigée par @Scheduled)
+    delai-rattrapage: PT10M
+  kafka:
+    enabled: true
+  origines-autorisees:
+    - http://localhost:*
+    - http://127.0.0.1:*
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  # Métriques Prometheus sur un port de gestion séparé (non publié par Docker, jamais routé par la gateway) :
+  # joignable seulement depuis le réseau interne. Port = port du service + 1000 (MANAGEMENT_PORT pour le changer).
+  server:
+    port: ${MANAGEMENT_PORT:9087}
+  metrics:
+    tags:
+      application: reporting-service
+
+# Jetons Keycloak (BF1). Dans Docker, les clés sont lues sur l'adresse interne (SECURITE_JWK_SET_URI) ;
+# l'émetteur reste l'URL publique, celle que voit le navigateur.
+securite:
+  issuer: http://localhost:8180/realms/tukhnanutha
+  jwk-set-uri: http://localhost:8180/realms/tukhnanutha/protocol/openid-connect/certs
+  audience: supervision-api
+
+# Documentation OpenAPI (BNF5) : JSON seulement (GET /v3/api-docs, ADMIN), pas d'interface Swagger.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    path: /v3/api-docs
